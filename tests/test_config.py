@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.config import BotSettings, PlategaSettings, Settings, SubscriptionSettings
+from core.config import BotSettings, MiniappSettings, PlategaSettings, Settings, SubscriptionSettings
 
 
 class TestListParsing:
@@ -216,3 +216,31 @@ class TestMiniappToken:
         assert settings.miniapp.is_configured is True
         assert settings.miniapp.is_allowed(614685408) is True
         assert settings.miniapp.is_allowed(999) is False
+
+
+class TestWhichShellOpens:
+    """`/app` отдаёт прежнюю оболочку, пока новую не включили руками.
+
+    Новая пока умеет меньше прежней. Если бы обновление однажды поменяло
+    значение по умолчанию, все клиенты молча остались бы без оформления и
+    оплаты заказа в приложении — ровно в тот день, когда этого никто не ждёт.
+
+    Настройки собираются без `.env` (`_env_file=None`): тесты запускают и на
+    хосте, где в нём уже стоит `MINIAPP_PAGE=v2`, — проверять надо умолчание,
+    а не окружение того, кто запустил.
+    """
+
+    def test_the_old_shell_is_the_default(self, monkeypatch):
+        monkeypatch.delenv("MINIAPP_PAGE", raising=False)
+        assert MiniappSettings(_env_file=None).page == "v1"
+
+    def test_the_new_shell_is_switched_on_by_one_line(self, monkeypatch):
+        monkeypatch.setenv("MINIAPP_PAGE", "v2")
+        assert MiniappSettings(_env_file=None).page == "v2"
+
+    def test_a_typo_stops_the_start(self, monkeypatch):
+        """Опечатка не должна молча оставить старую версию: оператор думал бы,
+        что переключил, и искал бы ошибку в новой."""
+        monkeypatch.setenv("MINIAPP_PAGE", "2")
+        with pytest.raises(ValueError, match="page"):
+            MiniappSettings(_env_file=None)

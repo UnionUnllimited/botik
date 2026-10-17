@@ -84,6 +84,30 @@ PAGE_FILE = Path(__file__).resolve().parents[1] / "static" / "miniapp" / "index.
 котором ломается любой объект в JavaScript.
 """
 
+NEXT_PAGE_FILE = Path(__file__).resolve().parents[1] / "static" / "miniapp2" / "index.html"
+"""Новая оболочка. Лежит рядом со старой, а не вместо неё.
+
+Новая пока умеет меньше: заказ в ней не оформить, а заказ и доставку не
+оплатить — эти кнопки ведут в бот, а из заказов виден только последний.
+Продление в ней есть. Заменить файл значило бы отнять остальное у клиентов
+в день выката. Поэтому её сначала обкатывают по своему адресу, а на `/app`
+пускают переключателем.
+"""
+
+
+def _shell(page: Path) -> Response:
+    """Отдать оболочку. Одна на обе версии, чтобы условия входа не разъехались."""
+    if not settings.miniapp.is_configured:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found")
+    # Страницу не кэшировать: сами файлы версионированы в её адресах, но
+    # если встроенный браузер запомнит саму страницу, он будет тянуть по ней
+    # прошлые версии скрипта и стилей ещё долго после выката.
+    return FileResponse(
+        page,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
 
 @router.get("")
 @router.get("/")
@@ -93,17 +117,24 @@ async def app_page() -> Response:
     Проверять вход на странице бессмысленно — она статическая, а подпись
     появляется только в браузере Telegram. Всё, что стоит денег и знает про
     клиента, лежит за `/app/api/*`, и там вход обязателен.
+
+    Какую из двух оболочек отдать, решает `MINIAPP_PAGE`. Все кнопки бота
+    ведут сюда, поэтому переключение и откат — одна строка в `.env` и
+    перезапуск api, а не выкат бота: бот ставится на хост отдельно.
     """
-    if not settings.miniapp.is_configured:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found")
-    # Страницу не кэшировать: сами файлы версионированы в её адресах, но
-    # если встроенный браузер запомнит саму страницу, он будет тянуть по ней
-    # прошлые версии скрипта и стилей ещё долго после выката.
-    return FileResponse(
-        PAGE_FILE,
-        media_type="text/html; charset=utf-8",
-        headers={"Cache-Control": "no-store"},
-    )
+    return _shell(NEXT_PAGE_FILE if settings.miniapp.page == "v2" else PAGE_FILE)
+
+
+@router.get("/v2")
+@router.get("/v2/")
+async def app_page_next() -> Response:
+    """Новая оболочка по своему адресу — чтобы обкатать её до переключения.
+
+    Тестерам раздают прямую ссылку на `/app/v2`: подпись и список допущенных
+    те же, а клиенты на `/app` ничего не замечают. Выключенное приложение
+    прячет и этот адрес — иначе обкатка шла бы мимо выключателя.
+    """
+    return _shell(NEXT_PAGE_FILE)
 
 
 @router.get("/logo")

@@ -1,0 +1,88 @@
+/*
+ * Titan — общие токены и шрифты сайта и мини-аппа.
+ * Мир: ночной сигнал. Тёмно-чернильный фон, а спектр логотипа
+ * (бирюза → синий → фиолет → маджента) — только как свет: свечение,
+ * линия сигнала, одно слово в заголовке, светодиоды. Не заливка всего подряд.
+ * Тема одна и тёмная намеренно: неоновый знак живёт только на тёмном.
+ *
+ * Шрифты лежат рядом (fonts/), чтобы страница не зависела от чужих адресов.
+ * Пути абсолютные и с той же версией, что в index.html: страницу отдают с /app и /app/v2,
+ * а preload шрифта срабатывает, только если адрес совпадает до буквы.
+ */
+@font-face{font-family:'Golos Text';font-style:normal;font-weight:400 700;font-display:swap;src:url(/static/miniapp2/fonts/golos-text-cyrillic.woff2?v=1) format('woff2');unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;}
+@font-face{font-family:'Golos Text';font-style:normal;font-weight:400 700;font-display:swap;src:url(/static/miniapp2/fonts/golos-text-latin.woff2?v=1) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 600;font-display:swap;src:url(/static/miniapp2/fonts/jetbrains-mono-cyrillic.woff2?v=1) format('woff2');unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 600;font-display:swap;src:url(/static/miniapp2/fonts/jetbrains-mono-latin.woff2?v=1) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
+@font-face{font-family:'Unbounded';font-style:normal;font-weight:400 800;font-display:swap;src:url(/static/miniapp2/fonts/unbounded-cyrillic.woff2?v=1) format('woff2');unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;}
+@font-face{font-family:'Unbounded';font-style:normal;font-weight:400 800;font-display:swap;src:url(/static/miniapp2/fonts/unbounded-latin.woff2?v=1) format('woff2');unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;}
+
+/* Раскладка: узкая колонка повествования до 1160px, герой — сцена со светом. */
+:root {
+  color-scheme: dark;
+
+  /* Цвет */
+  --bg: #060A16;          /* ночь */
+  --bg-2: #0A1020;        /* соседняя полоса */
+  --surface: #0E1528;     /* карточка */
+  --surface-2: #141D35;   /* приподнятое, поле ввода, наведение */
+  --line: rgba(140, 170, 255, 0.12);
+  --line-2: rgba(140, 170, 255, 0.24);
+  --text: #ECF1FF;
+  --muted: #9CA8C6;
+  --dim: #6E7998;
+  --on-light: #060A16;    /* текст на светлой кнопке */
+  --light: #EEF3FF;       /* светлая кнопка */
+
+  --cyan: #00D6FC;        /* из логотипа и приложения Titan */
+  --blue: #1F6BFF;
+  --violet: #7B4DFF;
+  --magenta: #B63CFF;
+  --spectrum: linear-gradient(105deg, #00D6FC 0%, #1F6BFF 42%, #7B4DFF 72%, #B63CFF 100%);
+
+  --ok: #2BD99A;          /* зелёный индикатор «доступ включён» */
+  --warn: #FFB547;
+  --danger: #FF5C7A;
+
+  --glow-cyan: 0 0 32px rgba(0, 214, 252, 0.35);
+  --glow-blue: 0 0 48px rgba(31, 107, 255, 0.35);
+
+  /* Шрифт */
+  --font-display: 'Unbounded', 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-body: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --fs-xs: 0.75rem;     /* 12 подписи, метки */
+  --fs-sm: 0.875rem;    /* 14 мелкий текст */
+  --fs-base: 1rem;      /* 16 основной */
+  --fs-md: 1.125rem;    /* 18 вводный */
+  --fs-lg: 1.375rem;    /* 22 заголовок карточки */
+  --fs-xl: clamp(1.625rem, 1.2rem + 1.6vw, 2.25rem);   /* 26–36 заголовок раздела */
+  --fs-2xl: clamp(2rem, 1.3rem + 3vw, 3.5rem);         /* 32–56 */
+  --fs-hero: clamp(2.25rem, 1.2rem + 4.6vw, 5rem);     /* 36–80 */
+
+  /* Форма */
+  --r-sm: 10px;
+  --r: 16px;
+  --r-lg: 24px;
+  --r-xl: 32px;
+  --wrap: 1160px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3 { text-wrap: balance; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 6px; }
+::selection { background: rgba(0, 214, 252, 0.28); color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

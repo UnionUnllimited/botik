@@ -250,6 +250,12 @@ class TestErrorsLookLikePages:
         assert landing_route.is_page_request("/app") is True
         assert landing_route.is_page_request("/app/") is True
 
+    def test_the_new_shell_is_a_page_too(self):
+        """Новая оболочка на обкатке открывается по прямой ссылке: выключенное
+        приложение должно встречать тестера нашим экраном, а не `{"error": …}`."""
+        assert landing_route.is_page_request("/app/v2") is True
+        assert landing_route.is_page_request("/app/v2/") is True
+
     def test_everything_else_is_a_page(self):
         assert landing_route.is_page_request("/") is True
         assert landing_route.is_page_request("/kupit-router") is True
