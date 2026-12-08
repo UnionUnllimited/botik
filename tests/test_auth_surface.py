@@ -62,6 +62,7 @@ GUARDS = (
     "_proxy(",  # то же, через общий переход к роутеру
     "terminal_ticket.load",  # cookie сессии терминала
     "panel_ticket.redeem",  # разовый билет на панель роутера
+    "_router_user(",  # router's own subscription token (router_pay.py)
 )
 
 

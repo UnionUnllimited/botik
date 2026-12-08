@@ -34,6 +34,7 @@ from api.routes import (
     miniapp,
     ops_api,
     panel_proxy,
+    router_pay,
     terminal,
     webhooks,
 )
@@ -171,6 +172,8 @@ def create_app() -> FastAPI:
     app.include_router(terminal.router)
     # Приложение в Telegram — по той же причине до панели: `/app/*`.
     app.include_router(miniapp.router)
+    # Renewal from the router's own page: before the panel for the same reason.
+    app.include_router(router_pay.router)
     # Панель роутера отдаётся по корневым путям: LuCI строит абсолютные ссылки.
     app.include_router(panel_proxy.router)
     # Витрина последней: у неё корень, и перехватывать чужие пути ей нечем.
