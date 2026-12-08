@@ -29,7 +29,7 @@ from core.models import Device, User
 from core.redis_client import RateLimiter
 from core.security import normalize_mac
 from core.services import remnawave
-from core.services.activation import panel_mac
+from core.services.activation import pick_router_accounts
 
 log = structlog.get_logger("api.router_pay")
 
@@ -75,10 +75,14 @@ async def _router_user(session: AsyncSession, payload: dict) -> User:
     if device is None or device.user_id is None:
         raise _Denied("Роутер ещё не привязан к покупателю. Напишите в поддержку.")
 
-    account = await remnawave.client().find_user(panel_mac(mac))
-    expected = _token(account.short_uuid or account.subscription_url) if account else ""
-    if not expected or not hmac.compare_digest(expected, token):
-        log.warning("router_pay.token_mismatch", mac=mac)
+    # The router's panel accounts are found by the MAC at the end of the
+    # name (tg<id>_<mac>, id<user>_<mac> or the bare MAC of a manual
+    # activation), the same way activation finds them. Any of them may be
+    # the one whose link the router got.
+    accounts = pick_router_accounts(await remnawave.client().users(), device.mac)
+    tokens = [_token(t) for a in accounts for t in (a.short_uuid, a.subscription_url)]
+    if not any(t and hmac.compare_digest(t, token) for t in tokens):
+        log.warning("router_pay.token_mismatch", mac=mac, accounts=len(accounts))
         raise _Denied("forbidden")
     # A good token resets the counter of bad ones.
     await limiter.reset(bad_bucket)
