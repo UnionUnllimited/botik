@@ -243,7 +243,7 @@ async def activate_manually(session: AsyncSession, *, device: Device, days: int)
     # без подписки — это правда, а не пробел.
     if owner is not None:
         await subscriptions.grant_manual(
-            session, user_id=owner.id, device_id=device.id, days=days, now=now
+            session, user_id=owner.id, device_id=device.id, days=days, now=now, take_over=True
         )
 
     routers.add_event(

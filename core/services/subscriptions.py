@@ -23,6 +23,9 @@ log = structlog.get_logger("services.subscriptions")
 
 LIVE_STATUSES = (SubscriptionStatus.ACTIVE, SubscriptionStatus.GRACE)
 
+MANUAL_SOURCE = "manual"
+"""`source` of a term granted by hand from the fleet card: no payment on the router's page."""
+
 
 def _record(
     subscription: Subscription,
@@ -146,8 +149,9 @@ async def grant_manual(
     days: int,
     now: dt.datetime | None = None,
     until: dt.datetime | None = None,
-    source: str = "manual",
+    source: str = MANUAL_SOURCE,
     comment: str | None = None,
+    take_over: bool = False,
 ) -> Subscription:
     """Подписка ручной активации: срок без тарифа, привязанная к роутеру.
 
@@ -170,6 +174,11 @@ async def grant_manual(
     `source` и `comment` — для записи, заведённой не кнопкой: срок,
     подхваченный из панели, в истории подписки не должен называться
     «ручной активацией на N дней» — её никто не нажимал.
+
+    `take_over` — for the "Activate" button: the term is the operator's now,
+    so an older record of the router (a client's lapsed one) is marked
+    manual too, and the router's own page stops offering payment. Extending
+    by hand (compensation, bonus days) leaves the record the client's.
     """
     moment = now or utcnow()
     # Истёкшая запись того же роутера продлевается, а не обрастает второй.
@@ -189,6 +198,8 @@ async def grant_manual(
     subscription.user_id = user_id
     subscription.status = SubscriptionStatus.ACTIVE
     subscription.started_at = subscription.started_at or moment
+    if take_over:
+        subscription.source = source
     subscription.expires_at = until or moment + dt.timedelta(days=days)
     subscription.grace_until = subscription.expires_at + dt.timedelta(
         days=settings.subscription.grace_days
@@ -448,6 +459,10 @@ def extend(
         return subscription
 
     base = ensure_utc(old_expires_at) if old_expires_at and ensure_utc(old_expires_at) > moment else moment
+    if payment_id is not None and subscription.source == MANUAL_SOURCE:
+        # The client paid for this term himself: it is his now, and the
+        # router's page offers renewal again.
+        subscription.source = "subscription"
     subscription.expires_at = plan.apply_to(base)
     subscription.grace_until = subscription.expires_at + dt.timedelta(days=settings.subscription.grace_days)
     subscription.status = SubscriptionStatus.ACTIVE

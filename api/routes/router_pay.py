@@ -11,10 +11,10 @@ it. The MAC alone is printed on the box and is not enough.
 
 The invoice extends this router's own subscription, an expired one too:
 the client of a router that is off pays for that router, not for whichever
-of his terms is longer. A router with no subscription of ours was given
-access by hand from the fleet card (a service or replacement router, one
-sold outside the shop): its term is the operator's business, and the page
-offers no payment for it.
+of his terms is longer. A router activated by hand from the fleet card
+(a service or replacement router, one sold outside the shop) has no
+subscription of ours or a manual one: its term is the operator's business,
+and the page offers no payment for it.
 """
 
 from __future__ import annotations
@@ -116,6 +116,9 @@ async def _own_subscription(session: AsyncSession, device: Device) -> Subscripti
         return None
     if subscription.cancelled_at is not None:
         # Paid but burned unactivated: there is no term to continue.
+        return None
+    if subscription.source == subscription_service.MANUAL_SOURCE:
+        # Activated by hand from the fleet card: the operator's term.
         return None
     return subscription
 

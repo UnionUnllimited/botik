@@ -18,7 +18,7 @@ from sqlalchemy.ext.compiler import compiles
 
 from api.routes import catalog_api, router_pay
 from core.enums import SubscriptionStatus
-from core.models import Device, Plan, Subscription, User
+from core.models import Device, Plan, Subscription, SubscriptionEvent, User
 from core.models.base import Base
 from core.services import subscriptions as subscription_service
 
@@ -46,6 +46,7 @@ async def _world():
                     Plan.__table__,
                     Device.__table__,
                     Subscription.__table__,
+                    SubscriptionEvent.__table__,
                 ],
             )
         )
@@ -245,3 +246,72 @@ async def test_wrong_token_is_refused(monkeypatch):
         assert answer == {"ok": False, "error": "forbidden"}
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_router_activated_from_the_card_offers_no_payment(monkeypatch):
+    """The card's "Activate" takes the router's lapsed client record over."""
+    _panel(monkeypatch)
+    calls = _renewals(monkeypatch)
+    engine, factory = await _world()
+    try:
+        async with factory() as session:
+            user = User(tg_id=7, username="bought in august")
+            month = _plan()
+            session.add_all([user, month])
+            await session.flush()
+            device = Device(mac=MAC, user_id=user.id)
+            session.add(device)
+            await session.flush()
+            lapsed = _expired(user.id, device_id=device.id, plan_id=month.id, source="order")
+            session.add(lapsed)
+            await session.flush()
+
+            await subscription_service.grant_manual(
+                session, user_id=user.id, device_id=device.id, days=30, take_over=True
+            )
+            await session.commit()
+
+            state = await router_pay.pay_state({"mac": MAC, "token": TOKEN}, session=session)
+            answer = await router_pay.pay_start(
+                {"mac": MAC, "token": TOKEN, "plan_id": month.id}, session=session
+            )
+
+        assert lapsed.source == subscription_service.MANUAL_SOURCE
+        assert state["manual"] is True and state["plans"] == []
+        assert answer == {"ok": False, "error": router_pay.MANUAL_ERROR}
+        assert calls == []
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_extending_by_hand_keeps_the_client_record(monkeypatch):
+    """Bonus days from the card must not take the client's payment away."""
+    engine, factory = await _world()
+    try:
+        async with factory() as session:
+            user = User(tg_id=7, username="compensated")
+            session.add(user)
+            await session.flush()
+            device = Device(mac=MAC, user_id=user.id)
+            session.add(device)
+            await session.flush()
+            paid = _expired(user.id, device_id=device.id, source="order")
+            session.add(paid)
+            await session.flush()
+
+            await subscription_service.grant_manual(session, user_id=user.id, device_id=device.id, days=7)
+
+        assert paid.source == "order"
+    finally:
+        await engine.dispose()
+
+
+def test_a_paid_renewal_makes_a_manual_term_the_clients():
+    subscription = _expired(1, source=subscription_service.MANUAL_SOURCE)
+
+    subscription_service.extend(subscription, plan=_plan(), payment_id=42)
+
+    assert subscription.source == "subscription"
+    assert subscription.status is SubscriptionStatus.ACTIVE
