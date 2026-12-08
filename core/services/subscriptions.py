@@ -261,6 +261,29 @@ async def get_current(session: AsyncSession, user_id: int) -> Subscription | Non
     return await get_active(session, user_id) or await get_pending(session, user_id)
 
 
+async def get_renewable(session: AsyncSession, user_id: int) -> Subscription | None:
+    """What a renewal invoice extends: the current one, else the last that ran out.
+
+    Only a term that really ran: a paid subscription that burned unactivated
+    has no term to continue, and a cancelled one is not ours to revive.
+    """
+    current = await get_current(session, user_id)
+    if current is not None:
+        return current
+    return await session.scalar(
+        select(Subscription)
+        .where(
+            Subscription.user_id == user_id,
+            Subscription.status == SubscriptionStatus.EXPIRED,
+            Subscription.expires_at.is_not(None),
+            Subscription.cancelled_at.is_(None),
+        )
+        .order_by(Subscription.expires_at.desc(), Subscription.id.desc())
+        .limit(1)
+        .options(selectinload(Subscription.plan))
+    )
+
+
 async def create_pending(
     session: AsyncSession,
     *,

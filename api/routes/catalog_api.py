@@ -1516,32 +1516,39 @@ async def renew_state(tg_id: int, session: AsyncSession = Depends(get_session)) 
     subscription = (
         await subscription_service.get_current(session, user.id) if user is not None else None
     )
-    plans = list(
-        await session.scalars(
-            select(Plan).where(Plan.is_active.is_(True)).order_by(Plan.sort_order, Plan.months)
-        )
-    )
     return {
         "has_client": user is not None,
-        "subscription": {
-            "status": str(subscription.status) if subscription else "",
-            "until": _iso_dt(subscription.expires_at) if subscription else None,
-            # Начало срока — чтобы показать, сколько от него осталось, полосой,
-            # а не одной датой. «До 1 октября» человек читает как «ещё долго»
-            # хоть первого сентября, хоть тридцатого.
-            "since": _iso_dt(subscription.started_at) if subscription else None,
-            # Сколько дней осталось, считаем здесь, а не в приложении. По этому
-            # же числу уходят напоминания, и второй счёт на экране с ним
-            # расходился: приложение округляло вверх и показывало «4 дня»,
-            # а сообщение в тот же час говорило «через 3 дня».
-            "left": (
-                days_left(subscription.expires_at)
-                if subscription is not None and subscription.expires_at is not None
-                else None
-            ),
-        },
-        "plans": [_plan_payload(plan) for plan in plans],
+        "subscription": subscription_payload(subscription),
+        "plans": await plans_on_sale(session),
     }
+
+
+def subscription_payload(subscription: Subscription | None) -> dict[str, Any]:
+    """The term as the renewal screens show it (the mini app and the router's page)."""
+    return {
+        "status": str(subscription.status) if subscription else "",
+        "until": _iso_dt(subscription.expires_at) if subscription else None,
+        # Начало срока — чтобы показать, сколько от него осталось, полосой,
+        # а не одной датой. «До 1 октября» человек читает как «ещё долго»
+        # хоть первого сентября, хоть тридцатого.
+        "since": _iso_dt(subscription.started_at) if subscription else None,
+        # Сколько дней осталось, считаем здесь, а не в приложении. По этому
+        # же числу уходят напоминания, и второй счёт на экране с ним
+        # расходился: приложение округляло вверх и показывало «4 дня»,
+        # а сообщение в тот же час говорило «через 3 дня».
+        "left": (
+            days_left(subscription.expires_at)
+            if subscription is not None and subscription.expires_at is not None
+            else None
+        ),
+    }
+
+
+async def plans_on_sale(session: AsyncSession) -> list[dict[str, Any]]:
+    plans = await session.scalars(
+        select(Plan).where(Plan.is_active.is_(True)).order_by(Plan.sort_order, Plan.months)
+    )
+    return [_plan_payload(plan) for plan in plans]
 
 
 async def _alive_payment(
@@ -1594,12 +1601,27 @@ async def renew_start(payload: dict, session: AsyncSession = Depends(get_transac
     if plan is None or not plan.is_active:
         return {"ok": False, "error": "Этот срок больше не продаётся."}
 
-    subscription = await subscription_service.get_current(session, user.id)
+    # A term that has run out is renewed too: with no grace days the status
+    # turns expired the hour it ends, and the reminders sent after that lead
+    # here. `get_current` sees only live and pending ones, and an expired
+    # client was told his subscription would appear when the router arrives.
+    subscription = await subscription_service.get_renewable(session, user.id)
     if subscription is None:
         return {
             "ok": False,
             "error": "Подписки нет. Она появится, когда приедет роутер.",
         }
+    return await start_renewal(session, user=user, plan=plan, subscription=subscription)
+
+
+async def start_renewal(
+    session: AsyncSession, *, user: User, plan: Plan, subscription: Subscription
+) -> dict:
+    """A payment link that extends exactly this subscription (an unpaid one is reused).
+
+    Shared by the mini app and the router's own page: the invoice carries the
+    subscription, so the payment extends it and not whichever term is longer.
+    """
     if subscription.status is SubscriptionStatus.PENDING:
         # Срок ещё не пошёл: он начнётся, когда роутер первый раз выйдет
         # на связь. Продление к нему прибавить некуда — оплаченные дни
@@ -1619,7 +1641,9 @@ async def renew_start(payload: dict, session: AsyncSession = Depends(get_transac
         user_id=user.id,
         plan_id=plan.id,
     )
-    if alive is not None:
+    # Only an invoice for this very subscription: an owner of two routers
+    # renewing both for the same price would otherwise pay one twice.
+    if alive is not None and alive.subscription_id == subscription.id:
         log.info("catalog.renew_link_reused", payment_id=alive.id, plan_id=plan.id)
         return {
             "ok": True,
@@ -1639,7 +1663,7 @@ async def renew_start(payload: dict, session: AsyncSession = Depends(get_transac
             subscription=subscription,
         )
     except Exception as exc:  # noqa: BLE001 — причина уже описана человеческим языком
-        log.warning("catalog.renew_payment_failed", tg_id=tg_id_of(payload), error=str(exc))
+        log.warning("catalog.renew_payment_failed", tg_id=user.tg_id, error=describe(exc))
         return {"ok": False, "error": f"Оплата сейчас недоступна: {exc}"}
 
     return {"ok": True, "pay_url": payment.confirmation_url or "", "plan": _plan_payload(plan)}
