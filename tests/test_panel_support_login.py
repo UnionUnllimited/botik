@@ -1,4 +1,4 @@
-"""Support opens the router's own panel: the token rides in a header."""
+"""Support opens the router's own panel: the token rides in a cookie."""
 
 from __future__ import annotations
 
@@ -41,11 +41,13 @@ async def test_the_support_token_goes_to_the_router_and_not_from_the_browser(mon
     monkeypatch.setattr(panel_ticket, "load", load)
     monkeypatch.setattr(panel_proxy.httpx, "AsyncClient", client)
 
-    # A browser trying to forge the header does not get it through.
-    response = await panel_proxy._proxy(_Request({"x-titan-support": "forged"}), "/cgi-bin/panel")
+    # A browser trying to forge the cookie does not get it through.
+    response = await panel_proxy._proxy(
+        _Request({"cookie": "ATLSESS=abc; TITANSUP=forged"}), "/cgi-bin/panel"
+    )
 
     assert response.status_code == 200
-    assert seen.get("x-titan-support") == "tok-from-ssh"
+    assert seen.get("cookie") == "ATLSESS=abc; TITANSUP=tok-from-ssh"
 
 
 @pytest.mark.asyncio
@@ -67,6 +69,6 @@ async def test_without_a_token_nothing_is_added(monkeypatch):
         lambda **kw: real_client(transport=httpx.MockTransport(handler), timeout=kw.get("timeout")),
     )
 
-    await panel_proxy._proxy(_Request({"x-titan-support": "forged"}), "/cgi-bin/panel")
+    await panel_proxy._proxy(_Request({"cookie": "TITANSUP=forged"}), "/cgi-bin/panel")
 
-    assert "x-titan-support" not in seen
+    assert "titansup" not in seen.get("cookie", "").lower()

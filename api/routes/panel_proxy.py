@@ -29,8 +29,8 @@ log = structlog.get_logger("api.panel")
 # Заголовки, которые нельзя пробрасывать: их выставляет наш сервер.
 SKIP_REQUEST_HEADERS = {"host", "connection", "content-length", "accept-encoding"}
 SKIP_RESPONSE_HEADERS = {"content-length", "content-encoding", "transfer-encoding", "connection"}
-SUPPORT_HEADER = "X-Titan-Support"
-"""The panel lets support in by this header (only from the tunnel)."""
+SUPPORT_COOKIE = "TITANSUP"
+"""The panel lets support in by this cookie (only from the tunnel)."""
 
 EXPIRED = """<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <title>Панель роутера</title></head>
@@ -84,12 +84,20 @@ async def _proxy(request: Request, path: str) -> Response:
 
     target = f"http://{settings.frp.visitor_host}:{router_port}{path}"
     headers = {
-        key: value
-        for key, value in request.headers.items()
-        if key.lower() not in SKIP_REQUEST_HEADERS and key.lower() != SUPPORT_HEADER.lower()
+        key: value for key, value in request.headers.items() if key.lower() not in SKIP_REQUEST_HEADERS
     }
+    # The support token travels as a cookie: uhttpd gives a CGI only a fixed
+    # set of headers, and Cookie is one of them. One the browser sent is
+    # dropped, so only ours reaches the router.
+    cookies = [
+        part.strip()
+        for part in headers.pop("cookie", headers.pop("Cookie", "")).split(";")
+        if part.strip() and not part.strip().startswith(SUPPORT_COOKIE + "=")
+    ]
     if resolved.support:
-        headers[SUPPORT_HEADER] = resolved.support
+        cookies.append(f"{SUPPORT_COOKIE}={resolved.support}")
+    if cookies:
+        headers["cookie"] = "; ".join(cookies)
     body = await request.body()
 
     try:
@@ -126,6 +134,16 @@ PROXY_METHODS = ["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"]
 @router.api_route("/cgi-bin/{path:path}", methods=PROXY_METHODS)
 async def cgi_bin(request: Request, path: str) -> Response:
     return await _proxy(request, f"/cgi-bin/{path}")
+
+
+@router.get("/logo.png")
+async def logo(request: Request) -> Response:
+    return await _proxy(request, "/logo.png")
+
+
+@router.get("/fonts/{path:path}")
+async def fonts(request: Request, path: str) -> Response:
+    return await _proxy(request, f"/fonts/{path}")
 
 
 @router.api_route("/instruction/{path:path}", methods=PROXY_METHODS)
