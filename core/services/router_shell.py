@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from pathlib import Path
 
 import asyncssh
 import structlog
@@ -29,24 +30,58 @@ LOG_SOURCES: dict[str, tuple[str, str]] = {
     "bypass": ("Обход блокировок", "logread | grep -i nfqws | tail -n {lines}"),
 }
 
+DIAG_SCRIPT = (Path(__file__).with_name("router_diag.sh")).read_text(encoding="utf-8")
+"""What the router knows about itself, in words: a client's call starts here.
+
+Plain sh over SSH, so it runs on any firmware build; a part an old build
+lacks just prints nothing."""
+
 QUICK_COMMANDS: dict[str, tuple[str, str]] = {
+    # Support first: the question behind almost every call is "what is
+    # wrong", and the answer is one button away, not seven commands.
+    "diag": ("Диагностика", DIAG_SCRIPT),
+    # A lost sticker over the phone: what was printed on it.
+    "label": (
+        "Данные с наклейки",
+        "titan-factory env 2>/dev/null"
+        " | sed 's/^F_SSID=/Сеть Wi-Fi: /; s/^F_KEY=/Пароль Wi-Fi: /;"
+        " s/^F_PASS=/Пароль панели: /; s/^F_PRINTED=.*//' | grep ."
+        " || echo 'Наклейки нет: роутер старого выпуска'",
+    ),
+    # "I forgot the panel password": back to the label's, nothing else
+    # changes (the reset button would also wipe the provider login).
+    "panel_pass": (
+        "Пароль панели как на наклейке",
+        "p=$(titan-factory env 2>/dev/null | sed -n 's/^F_PASS=//p'); [ -n \"$p\" ] || p=admin;"
+        " uci set atl_panel.main.user=admin; uci set atl_panel.main.pass=\"$p\"; uci commit atl_panel;"
+        " rm -f /tmp/atl_panel_sid; echo \"Логин admin, пароль: $p\"",
+    ),
+    "devices": ("Устройства и режимы", "titan device list 2>/dev/null"),
+    # Fixes run in the background: each can take minutes, and the SSH
+    # session gives up after fifteen seconds.
+    "sub_update": (
+        "Обновить подписку",
+        "( setsid /usr/bin/titan update sub force </dev/null >/dev/null 2>&1 & );"
+        " echo запущено, займёт до минуты",
+    ),
+    "bypass_search": (
+        "Найти обход заново",
+        "( setsid sh -c '/usr/bin/titan search youtube; /usr/bin/titan search discord'"
+        " </dev/null >/dev/null 2>&1 & ); echo запущено, займёт до 5 минут",
+    ),
+    "inet_restart": ("Перезапустить интернет", "ifup wan && echo ok"),
     # `sleep 2` перед перезагрузкой нужен, чтобы SSH успел закрыть сессию:
     # без задержки роутер уходит перезагружаться прямо в разговоре, вызывающий
     # получает обрыв и считает команду неудавшейся — хотя она как раз сработала.
     "reboot": ("Перезагрузить", "sleep 2 && reboot"),
-    "uptime": ("Аптайм и нагрузка", "uptime; cat /proc/loadavg"),
-    "memory": ("Память и диск", "free; df -h"),
-    "network": ("Сеть", "ip -4 addr; ip route"),
-    "clients": ("Клиенты в сети", "cat /tmp/dhcp.leases 2>/dev/null | tail -n 40"),
-    "service_status": ("Статус сервиса доступа", "uci show passwall.@global[0] 2>/dev/null | head -n 20"),
-    "processes": ("Процессы", "ps | head -n 30"),
+    "titan_log": ("Журнал роутера", "tail -n 60 /tmp/titan/titan.log 2>/dev/null"),
+    "log_tail": ("Системный лог", "logread | tail -n 60"),
     # Туннель — первое, о чём спрашивают, когда роутер «на связи», а команды
     # не доходят: связь показывает frps, а работает через frpc на роутере.
     "frp_status": (
         "Туннель: состояние",
         "/etc/init.d/frpc status 2>&1; ps | grep -c '[f]rpc'",
     ),
-    "frp_log": ("Туннель: лог", "logread -e frpc 2>/dev/null | tail -n 40"),
     "frp_restart": ("Туннель: перезапустить", "/etc/init.d/frpc restart && sleep 1 && echo ok"),
     # Обновление прошивки вне суточного круга: скрипт на роутере сам идёт
     # за манифестом и ставит образ.
@@ -65,11 +100,6 @@ QUICK_COMMANDS: dict[str, tuple[str, str]] = {
         "Обновление: лог",
         "tail -n 40 /tmp/titan_ota.log 2>/dev/null; logread -e titan_ota 2>/dev/null | tail -n 40",
     ),
-    "lists": (
-        "Списки на роутере",
-        "ls -la /etc/*.lst 2>/dev/null; wc -l /etc/*.lst 2>/dev/null",
-    ),
-    "log_tail": ("Системный лог", "logread | tail -n 60"),
 }
 """Готовые команды под кнопками в карточке.
 

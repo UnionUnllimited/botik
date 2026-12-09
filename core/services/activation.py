@@ -696,6 +696,35 @@ async def deliver_subscription(device: Device, url: str) -> str:
     return result.output[:2000]
 
 
+async def resend_subscription(session: AsyncSession, *, device: Device) -> str:
+    """Gives the router the link of its own panel account once more.
+
+    For a router whose link went wrong or missing: reflashed, reset, given
+    some other account's link by hand, or it missed the activation while
+    offline. The account is the one activation would pick: a live one
+    first, the manual one before the client's. Nothing about the term
+    changes. Returns the account name.
+    """
+    try:
+        accounts = await _router_accounts(device)
+    except remnawave.RemnawaveError as exc:
+        raise ActivationError(f"Панель не ответила: {exc}") from exc
+    if not accounts:
+        raise ActivationError(f"В панели нет учётки роутера {device.mac}: сначала активируйте его.")
+    live = [a for a in accounts if str(a.status or "").upper() == "ACTIVE"]
+    account = (live or accounts)[0]
+    await deliver_subscription(device, account.subscription_url)
+    routers.add_event(
+        session,
+        device_id=device.id,
+        mac=device.mac,
+        level="success",
+        message=f"Ссылка подписки отправлена заново, учётка {account.username}",
+    )
+    log.info("activation.resent", mac=device.mac, username=account.username)
+    return account.username
+
+
 async def sync_panel_expiry(
     session: AsyncSession, subscription: Subscription, *, only_forward: bool = False
 ) -> bool:

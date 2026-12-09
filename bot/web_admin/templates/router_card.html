@@ -50,6 +50,14 @@
         <i data-lucide="key-round" class="w-3.5 h-3.5"></i><span>Пароль root</span>
       </button>
       <code id="rcPassValue" class="tw-kbd text-[12px] hidden select-all"></code>
+      {# The link the router holds went wrong (reflash, reset, someone
+         else's account): the same delivery as activation, the term stays. #}
+      <form method="post" action="{{ url_for('admin.router_resend', device_id=device_id) }}"
+            onsubmit="return confirm('Отправить роутеру ссылку его учётки заново? Срок не изменится.')">
+        <button type="submit" class="tw-btn tw-btn-secondary tw-btn-sm" title="Если подписка на роутере не та или пропала">
+          <i data-lucide="link-2" class="w-3.5 h-3.5"></i><span>Ссылка заново</span>
+        </button>
+      </form>
       <form method="post" action="{{ url_for('admin.router_poll', device_id=device_id) }}">
         <button type="submit" class="tw-btn tw-btn-secondary tw-btn-sm" title="Снять показания через туннель">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Опросить</span>
@@ -234,6 +242,7 @@
            и набирать их руками — лишний повод опечататься в том, что уходит
            на устройство клиента. #}
         {% if quick_commands %}
+        <div class="text-[12px] tw-text-muted2">Клиент пишет, что не работает, — начните с «Диагностики»: она покажет интернет, подписку, VPN, YouTube и Wi-Fi глазами роутера.</div>
         <div class="flex flex-wrap gap-2">
           {% for item in quick_commands %}
           <form method="post"

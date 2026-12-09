@@ -684,6 +684,19 @@ async def activate_router(
     return {"ok": True, "until": until.isoformat()}
 
 
+@router.post("/routers/{device_id}/resend", dependencies=[Depends(require_token)])
+async def resend_router_link(
+    device_id: int, session: AsyncSession = Depends(get_transaction)
+) -> dict:
+    """The router's own subscription link once more (wrong or missing link)."""
+    device = await _device_or_404(session, device_id)
+    try:
+        username = await activation.resend_subscription(session, device=device)
+    except activation.ActivationError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "username": username}
+
+
 @router.post("/routers/{device_id}/extend", dependencies=[Depends(require_token)])
 async def extend_router(
     device_id: int, payload: dict, session: AsyncSession = Depends(get_transaction)
