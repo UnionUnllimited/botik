@@ -289,7 +289,7 @@
               <button type="submit" class="tw-btn tw-btn-sm tw-btn-secondary">Ссылка подписки заново</button>
             </form>
             {% endif %}
-            {% if group == 'rest' %}
+            {% if group == 'rest' and not router.get('key_only') %}
             <form method="post" action="{{ url_for('admin.router_secure', device_id=device_id) }}"
                   onsubmit="return confirm('Перевести роутер на вход только по ключу? Пароль root станет случайным, вход по паролю закроется.')">
               <button type="submit" class="tw-btn tw-btn-sm tw-btn-secondary nav-accent-danger">Вход только по ключу</button>
