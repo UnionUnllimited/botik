@@ -84,7 +84,8 @@ class _Limiter:
         return None
 
 
-def _panel(monkeypatch, *, expire_at: str = "2027-09-28T06:43:00.000Z") -> None:
+def _panel(monkeypatch, *, expire_at: str | None = None) -> None:
+    expire_at = expire_at or (_now() + dt.timedelta(days=200)).isoformat()
     account = SimpleNamespace(
         username=f"tg7_{MAC.replace(':', '').lower()}",
         short_uuid=TOKEN,
@@ -227,8 +228,8 @@ async def test_router_activated_by_hand_offers_no_payment(monkeypatch):
 
         assert state["ok"] is True and state["manual"] is True
         assert state["plans"] == []
-        assert state["subscription"]["until"].startswith("2027-09-28")
-        assert answer == {"ok": False, "error": router_pay.MANUAL_ERROR}
+        assert state["subscription"]["left"] >= 199
+        assert answer == {"ok": False, "error": router_pay.PAID_ERROR}
         assert calls == []
     finally:
         await engine.dispose()
@@ -279,7 +280,7 @@ async def test_router_activated_from_the_card_offers_no_payment(monkeypatch):
 
         assert lapsed.source == subscription_service.MANUAL_SOURCE
         assert state["manual"] is True and state["plans"] == []
-        assert answer == {"ok": False, "error": router_pay.MANUAL_ERROR}
+        assert answer == {"ok": False, "error": router_pay.PAID_ERROR}
         assert calls == []
     finally:
         await engine.dispose()
@@ -315,3 +316,73 @@ def test_a_paid_renewal_makes_a_manual_term_the_clients():
 
     assert subscription.source == "subscription"
     assert subscription.status is SubscriptionStatus.ACTIVE
+
+
+@pytest.mark.asyncio
+async def test_router_sold_without_any_account_pays_from_its_page(monkeypatch):
+    """Avito or in person: no owner, no record, the term ran out."""
+    _panel(monkeypatch, expire_at=(_now() - dt.timedelta(days=2)).isoformat())
+    calls = _renewals(monkeypatch)
+    engine, factory = await _world()
+    try:
+        async with factory() as session:
+            month = _plan()
+            session.add(month)
+            device = Device(mac=MAC)
+            session.add(device)
+            await session.commit()
+
+            state = await router_pay.pay_state({"mac": MAC, "token": TOKEN}, session=session)
+            answer = await router_pay.pay_start(
+                {"mac": MAC, "token": TOKEN, "plan_id": month.id}, session=session
+            )
+            await session.commit()
+            await session.refresh(device)
+            adopted = await subscription_service.device_subscription(session, device.id)
+            owner = await session.get(User, device.user_id)
+
+        assert state["manual"] is False and state["plans"]
+        assert state["subscription"]["status"] == str(SubscriptionStatus.EXPIRED)
+        assert answer["ok"] is True
+        assert adopted is not None and adopted.status is SubscriptionStatus.EXPIRED
+        assert owner is not None and owner.tg_id is None
+        assert calls == [{"user": owner.id, "plan": month.id, "subscription": adopted.id}]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_term_given_by_hand_is_renewable_in_its_last_week(monkeypatch):
+    _panel(monkeypatch)
+    calls = _renewals(monkeypatch)
+    engine, factory = await _world()
+    try:
+        async with factory() as session:
+            user = User(email="avito@example.com")
+            month = _plan()
+            session.add_all([user, month])
+            await session.flush()
+            device = Device(mac=MAC, user_id=user.id)
+            session.add(device)
+            await session.flush()
+            ending = Subscription(
+                user_id=user.id,
+                device_id=device.id,
+                status=SubscriptionStatus.ACTIVE,
+                started_at=_now() - dt.timedelta(days=27),
+                expires_at=_now() + dt.timedelta(days=3),
+                source=subscription_service.MANUAL_SOURCE,
+            )
+            session.add(ending)
+            await session.commit()
+
+            state = await router_pay.pay_state({"mac": MAC, "token": TOKEN}, session=session)
+            answer = await router_pay.pay_start(
+                {"mac": MAC, "token": TOKEN, "plan_id": month.id}, session=session
+            )
+
+        assert state["manual"] is False and state["plans"]
+        assert answer["ok"] is True
+        assert calls == [{"user": user.id, "plan": month.id, "subscription": ending.id}]
+    finally:
+        await engine.dispose()

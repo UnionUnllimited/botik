@@ -11,14 +11,17 @@ it. The MAC alone is printed on the box and is not enough.
 
 The invoice extends this router's own subscription, an expired one too:
 the client of a router that is off pays for that router, not for whichever
-of his terms is longer. A router activated by hand from the fleet card
-(a service or replacement router, one sold outside the shop) has no
-subscription of ours or a manual one: its term is the operator's business,
-and the page offers no payment for it.
+of his terms is longer. No Telegram is needed anywhere: a router sold on
+Avito or in person is renewed from its own page, and a router with no
+record of ours (or no owner at all) gets one when its client first pays.
+
+A term the operator gave by hand from the fleet card counts as paid: the
+page shows it and offers no payment until its last week.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hmac
 from dataclasses import dataclass
 
@@ -29,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_session, get_transaction
 from api.routes import catalog_api
-from core.dates import days_left
+from core.dates import days_left, ensure_utc, utcnow
 from core.enums import SubscriptionStatus
 from core.models import Device, Plan, Subscription, User
 from core.redis_client import RateLimiter
@@ -51,9 +54,10 @@ BAD_TOKENS_PER_HOUR = 10
 replaced, far too few to guess a shortUuid."""
 
 
-MANUAL_ERROR = (
-    "Этот роутер подключён вручную, оплачивать его не нужно. Если срок закончился, напишите в поддержку."
-)
+RENEW_WINDOW = dt.timedelta(days=7)
+"""How long before the end of a term given by hand the page offers renewal."""
+
+PAID_ERROR = "Подписка уже оплачена. Продлить её можно будет здесь же за неделю до конца срока."
 
 
 class _DeniedError(Exception):
@@ -117,15 +121,30 @@ async def _own_subscription(session: AsyncSession, device: Device) -> Subscripti
     if subscription.cancelled_at is not None:
         # Paid but burned unactivated: there is no term to continue.
         return None
-    if subscription.source == subscription_service.MANUAL_SOURCE:
-        # Activated by hand from the fleet card: the operator's term.
-        return None
     return subscription
 
 
-def _manual_state(caller: _Caller) -> dict:
-    """A router given access by hand: its term from the panel, nothing to pay."""
-    until = panel_expiry_of(caller.account)
+def _term_end(caller: _Caller, subscription: Subscription | None) -> dt.datetime | None:
+    if subscription is not None:
+        return subscription.expires_at
+    return panel_expiry_of(caller.account)
+
+
+def _operator_term_running(caller: _Caller, subscription: Subscription | None) -> bool:
+    """A term the operator gave by hand that is not near its end yet.
+
+    Such a router counts as paid: its page shows the term and no payment.
+    In the last days, and after the end, the client renews right there:
+    a router sold on Avito or in person has no bot to pay in.
+    """
+    if subscription is not None and subscription.source != subscription_service.MANUAL_SOURCE:
+        return False
+    until = _term_end(caller, subscription)
+    return until is not None and ensure_utc(until) - utcnow() > RENEW_WINDOW
+
+
+def _operator_state(caller: _Caller, subscription: Subscription | None) -> dict:
+    until = _term_end(caller, subscription)
     return {
         "ok": True,
         "manual": True,
@@ -139,6 +158,50 @@ def _manual_state(caller: _Caller) -> dict:
     }
 
 
+def _panel_term_payload(caller: _Caller) -> dict:
+    """The term of a router with no record of ours, as the panel has it."""
+    until = panel_expiry_of(caller.account)
+    running = until is not None and ensure_utc(until) > utcnow()
+    return {
+        "status": str(SubscriptionStatus.ACTIVE if running else SubscriptionStatus.EXPIRED),
+        "until": until.isoformat() if until else None,
+        "since": None,
+        "left": days_left(until) if until else None,
+    }
+
+
+async def _adopt(session: AsyncSession, caller: _Caller) -> Subscription:
+    """A subscription record for a router that has none, so it can be paid for.
+
+    Routers activated by hand before the fleet card kept records, or sold
+    without any account (Avito, in person), have only the panel term. The
+    record takes that term and the router's owner; a router with no owner
+    gets one of its own, with no Telegram: the router's page is its channel.
+    """
+    device = caller.device
+    user = await session.get(User, device.user_id) if device.user_id else None
+    if user is None:
+        user = User(full_name=f"Роутер {device.mac}", start_payload="router-page")
+        session.add(user)
+        await session.flush()
+        device.user_id = user.id
+    until = panel_expiry_of(caller.account) or utcnow()
+    running = ensure_utc(until) > utcnow()
+    subscription = Subscription(
+        user_id=user.id,
+        device_id=device.id,
+        status=SubscriptionStatus.ACTIVE if running else SubscriptionStatus.EXPIRED,
+        started_at=utcnow(),
+        expires_at=until,
+        grace_until=until,
+        source=subscription_service.MANUAL_SOURCE,
+    )
+    session.add(subscription)
+    await session.flush()
+    log.info("router_pay.adopted", mac=device.mac, subscription_id=subscription.id, user_id=user.id)
+    return subscription
+
+
 @router.post("/state")
 async def pay_state(payload: dict, session: AsyncSession = Depends(get_session)) -> dict:
     """The term and the plans to offer on the router's page."""
@@ -147,12 +210,16 @@ async def pay_state(payload: dict, session: AsyncSession = Depends(get_session))
     except _DeniedError as denied:
         return {"ok": False, "error": denied.error}
     subscription = await _own_subscription(session, caller.device)
-    if subscription is None:
-        return _manual_state(caller)
+    if _operator_term_running(caller, subscription):
+        return _operator_state(caller, subscription)
     return {
         "ok": True,
         "manual": False,
-        "subscription": catalog_api.subscription_payload(subscription),
+        "subscription": (
+            catalog_api.subscription_payload(subscription)
+            if subscription is not None
+            else _panel_term_payload(caller)
+        ),
         "plans": await catalog_api.plans_on_sale(session),
     }
 
@@ -165,16 +232,19 @@ async def pay_start(payload: dict, session: AsyncSession = Depends(get_transacti
     except _DeniedError as denied:
         return {"ok": False, "error": denied.error}
     subscription = await _own_subscription(session, caller.device)
-    if subscription is None:
-        return {"ok": False, "error": MANUAL_ERROR}
-    user = await session.get(User, subscription.user_id)
-    if user is None:
-        return {"ok": False, "error": "Подписка роутера без владельца. Напишите в поддержку."}
+    if _operator_term_running(caller, subscription):
+        return {"ok": False, "error": PAID_ERROR}
 
     plan_id = payload.get("plan_id")
     plan = await session.get(Plan, int(plan_id)) if str(plan_id or "").isdigit() else None
     if plan is None or not plan.is_active:
         return {"ok": False, "error": "Этот срок больше не продаётся."}
+
+    if subscription is None:
+        subscription = await _adopt(session, caller)
+    user = await session.get(User, subscription.user_id)
+    if user is None:
+        return {"ok": False, "error": "Подписка роутера без владельца. Напишите в поддержку."}
 
     result = await catalog_api.start_renewal(session, user=user, plan=plan, subscription=subscription)
     log.info(
