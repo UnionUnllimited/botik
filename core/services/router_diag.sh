@@ -47,3 +47,16 @@ if [ "$(uci -q get atl_panel.main.setup_done)" = 1 ]; then echo "  первая 
 echo
 echo "ПОСЛЕДНЕЕ В ЖУРНАЛЕ"
 tail -n 8 $D/titan.log 2>/dev/null | sed 's/^/  /'
+echo
+echo "ПРОШИВКА"
+ota="$(uci -q get atl_panel.main.ota_url)"
+case "$ota" in */test/*) ring="ТЕСТОВЫЙ, получает черновики";; "") ring="обычный";; *) ring="свой адрес: $ota";; esac
+echo "  сборка $(cat /etc/titan_version 2>/dev/null), канал обновлений: $ring"
+os="$(awk '{print $1}' /etc/titan_ota_status 2>/dev/null)"
+case "$os" in no_update) os="новее нет";; update_available) os="есть новее";; not_in_rollout) os="ждёт своей очереди";; ok) os="поставлено";; download_failed) os="не скачалось";; sha_mismatch) os="файл повредился";; flash_failed) os="образ не подошёл";; no_image) os="нет образа для этой модели";; esac
+[ -n "$os" ] && echo "  последняя проверка: $os, $(day "$(awk '{print $2}' /etc/titan_ota_status 2>/dev/null)")"
+if [ -s /etc/titan/lastboot.log ]; then
+  echo
+  echo "ПЕРЕД ПРОШЛОЙ ПЕРЕЗАГРУЗКОЙ ($(head -n 1 /etc/titan/lastboot.log | sed 's/^== saved //; s/,.*//'))"
+  grep -E 'titan|xray|frpc|nfqws|kernel' /etc/titan/lastboot.log | tail -n 8 | cut -c1-160 | sed 's/^/  /'
+fi

@@ -51,6 +51,12 @@ URL_PREFIX = "/firmware"
 
 IMAGES_PREFIX = f"{URL_PREFIX}/images"
 MANIFEST_PATH = f"{URL_PREFIX}/manifest.json"
+TRIAL_MANIFEST_PATH = f"{URL_PREFIX}/test/manifest.json"
+"""The test ring: routers whose `ota_url` points here get the draft at once.
+
+A new build goes to our own router first, and only then to clients: the
+fleet has been knocked down by updates before. The address is not secret,
+but a client cannot point his router at it: SSH takes only our key."""
 
 IMAGE_SUFFIX = "-sysupgrade.bin"
 """Чем обязано оканчиваться имя файла. Проверка не косметическая: `factory.bin`
@@ -595,6 +601,10 @@ def manifest_url() -> str:
     return _absolute(MANIFEST_PATH)
 
 
+def trial_manifest_url() -> str:
+    return _absolute(TRIAL_MANIFEST_PATH)
+
+
 EMPTY_MANIFEST: dict[str, Any] = {"version": 0, "rollout": 0, "images": {}}
 """Что отдаётся, пока не опубликовано ничего. Пустой `images` роутер прочтёт
 и ничего не сделает; 404 он вправе понять как «адрес сменился». Разницы
@@ -602,13 +612,13 @@ EMPTY_MANIFEST: dict[str, Any] = {"version": 0, "rollout": 0, "images": {}}
 чем посмотреть сюда."""
 
 
-def manifest_of(release: FirmwareRelease | None) -> dict[str, Any]:
+def manifest_of(release: FirmwareRelease | None, *, rollout: int | None = None) -> dict[str, Any]:
     if release is None:
         return dict(EMPTY_MANIFEST)
     body: dict[str, Any] = {"version": release.version}
     if release.notes:
         body["notes"] = release.notes
-    body["rollout"] = release.rollout
+    body["rollout"] = release.rollout if rollout is None else rollout
     body["images"] = {
         image.model_key: {
             # Хранилище, если образ туда доехал: за ним приходит весь парк
@@ -626,6 +636,24 @@ def manifest_of(release: FirmwareRelease | None) -> dict[str, Any]:
 
 async def manifest(session: AsyncSession) -> dict[str, Any]:
     return manifest_of(await current_release(session))
+
+
+async def trial_release(session: AsyncSession) -> FirmwareRelease | None:
+    """What the test ring installs: the newest release that has images.
+
+    A draft counts: that is the whole point. A draft with no images yet
+    does not, or the test router would see a version it cannot install
+    and the published one would vanish from it."""
+    result = await session.scalars(
+        select(FirmwareRelease).order_by(FirmwareRelease.version.desc()).limit(10)
+    )
+    return next((release for release in result if release.images), None)
+
+
+async def trial_manifest(session: AsyncSession) -> dict[str, Any]:
+    """Same format as the public one, rollout always full: the test ring is
+    a handful of our own routers, there is nothing to split."""
+    return manifest_of(await trial_release(session), rollout=100)
 
 
 # ── Билет на загрузку ────────────────────────────────────────────────────────

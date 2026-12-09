@@ -28,6 +28,9 @@ OPEN_ON_PURPOSE = {
     # За манифестом приходит прошивка. Адрес зашит в неё открытым текстом,
     # токена у роутера нет и быть не может.
     ("firmware_api.py", "manifest"),
+    # The test ring's manifest: read by our own router the same way. A
+    # client cannot point his router at it, SSH takes only our key.
+    ("firmware_api.py", "trial_manifest"),
     # Списки доменов — то же самое: их читает роутер.
     ("lists_api.py", "proxy_domains"),
     ("lists_api.py", "proxy_ip"),
@@ -117,7 +120,7 @@ def test_every_endpoint_is_locked(module, endpoint):
 
 def test_the_open_list_has_not_quietly_grown():
     """Иначе забытую защиту можно «починить», дописав строку в список."""
-    assert len(OPEN_ON_PURPOSE) == 11
+    assert len(OPEN_ON_PURPOSE) == 12
 
 
 def test_there_are_endpoints_to_check_at_all():

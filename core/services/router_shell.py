@@ -20,6 +20,7 @@ from core.config import settings
 from core.errors import describe
 from core.models import Device
 from core.security import decrypt_secret, encrypt_secret
+from core.services import firmware
 
 log = structlog.get_logger("services.router_shell")
 
@@ -102,12 +103,36 @@ QUICK_COMMANDS: dict[str, tuple[str, str]] = {
         "Обновление: лог",
         "tail -n 40 /tmp/titan_ota.log 2>/dev/null; logread -e titan_ota 2>/dev/null | tail -n 40",
     ),
+    # The weekly reboot wipes the system log; firmware from build 254 saves
+    # it on the way down, so "it did not work yesterday" has an answer.
+    "lastboot_log": (
+        "Журнал до перезагрузки",
+        "if [ -s /etc/titan/lastboot.log ]; then tail -n 120 /etc/titan/lastboot.log;"
+        " else echo 'Сохранённого журнала нет: роутер не перезагружался на новой прошивке'; fi",
+    ),
+    # The test ring: our own router takes a draft before any client does.
+    # The address goes in at run time (`run_quick`), from the settings.
+    "ota_trial_on": (
+        "Тестовый канал: включить",
+        "uci set atl_panel.main.ota_url='@TRIAL_URL@' && uci commit atl_panel"
+        " && echo 'Роутер в тестовом канале: получит черновик прошивки раньше клиентов'",
+    ),
+    "ota_trial_off": (
+        "Тестовый канал: выключить",
+        "uci -q delete atl_panel.main.ota_url; uci commit atl_panel;"
+        " echo 'Роутер в обычном канале: получает только опубликованные выпуски'",
+    ),
 }
 """Готовые команды под кнопками в карточке.
 
 Набор закрытый и в коде, а не в базе: это ровно те вопросы, которые задают
 роутеру каждый раз, и вводить их руками — лишний повод опечататься в том,
 что уходит на устройство клиента."""
+
+
+ONE_ROUTER_ONLY = frozenset({"ota_trial_on", "ota_trial_off"})
+"""Never run over a selection of the fleet: one wrong tick, and a client's
+router would take untested drafts."""
 
 
 class ShellError(RuntimeError):
@@ -336,7 +361,7 @@ async def run_quick(device: Device, name: str) -> CommandResult:
     entry = QUICK_COMMANDS.get(name)
     if entry is None:
         raise ShellError(f"Неизвестная команда: {name}")
-    return await run(device, entry[1])
+    return await run(device, entry[1].replace("@TRIAL_URL@", firmware.trial_manifest_url()))
 
 
 LOCK_SCRIPT = r"""

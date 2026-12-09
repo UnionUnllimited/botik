@@ -509,6 +509,7 @@ async def list_routers(
         "quick_commands": [
             {"name": name, "title": title}
             for name, (title, _command) in router_shell.QUICK_COMMANDS.items()
+            if name not in router_shell.ONE_ROUTER_ONLY
         ],
         # Возвращаем как поняли: неизвестную колонку из чужой ссылки страница
         # не должна показывать стрелкой у заголовка, которого не сортирует.
@@ -969,6 +970,8 @@ async def bulk_routers(payload: dict, session: AsyncSession = Depends(get_transa
         entry = router_shell.QUICK_COMMANDS.get(quick_name)
         if entry is None:
             return {"ok": False, "error": "Неизвестный скрипт."}
+        if quick_name in router_shell.ONE_ROUTER_ONLY:
+            return {"ok": False, "error": "Эта команда только для одного роутера, из его карточки."}
         quick_title, command = entry
 
     if action in {"poll", "reboot", "command", "quick"}:
