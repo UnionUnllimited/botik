@@ -604,6 +604,10 @@ def attach_routers_fleet_routes(admin_bp_instance, query_db_func, execute_db_fun
         days = _days_from(form)
         return await _act(device_id, "/extend", {"days": days}, f"Срок продлён на {days} дн.")
 
+    @admin_bp_instance.route("/routers/<int:device_id>/resend", methods=["POST"])
+    async def router_resend(device_id: int):
+        return await _act(device_id, "/resend", {}, "Ссылка подписки отправлена роутеру заново.")
+
     @admin_bp_instance.route("/routers/<int:device_id>/bind", methods=["POST"])
     async def router_bind(device_id: int):
         form = await request.form
