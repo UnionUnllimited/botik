@@ -625,6 +625,63 @@ class TestTicket:
             await firmware.issue_ticket(release_id=7, model_key="cudy,wr3000e")
 
 
+class TestTrialRing:
+    """The test ring: our own router takes a draft before any client does."""
+
+    @staticmethod
+    def _saved(name: str) -> firmware.SavedImage:
+        return firmware.SavedImage(name, f"/firmware/images/v140/{name}", "f" * 64, 1)
+
+    @pytest.mark.asyncio
+    async def test_draft_goes_to_the_trial_ring_only(self):
+        engine, factory = await _session()
+        try:
+            async with factory() as session:
+                old = await firmware.create_release(session, version=140, notes="")
+                await firmware.attach_image(session, old, model_key=MODEL, saved=self._saved(f"a{SUFFIX}"))
+                await firmware.publish(session, old, rollout=0)
+                draft = await firmware.create_release(session, version=141, notes="")
+                await firmware.attach_image(session, draft, model_key=MODEL, saved=self._saved(f"b{SUFFIX}"))
+                await session.commit()
+
+                public = await firmware.manifest(session)
+                trial = await firmware.trial_manifest(session)
+            assert public["version"] == 140
+            assert trial["version"] == 141
+            # Full share: the ring is a handful of our own routers.
+            assert trial["rollout"] == 100
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_draft_without_images_does_not_hide_the_published_one(self):
+        engine, factory = await _session()
+        try:
+            async with factory() as session:
+                old = await firmware.create_release(session, version=140, notes="")
+                await firmware.attach_image(session, old, model_key=MODEL, saved=self._saved(f"a{SUFFIX}"))
+                await firmware.publish(session, old, rollout=25)
+                await firmware.create_release(session, version=141, notes="")
+                await session.commit()
+                trial = await firmware.trial_manifest(session)
+            assert trial["version"] == 140
+            assert trial["images"]
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_nothing_at_all_is_an_empty_manifest(self):
+        engine, factory = await _session()
+        try:
+            async with factory() as session:
+                assert (await firmware.trial_manifest(session))["version"] == 0
+        finally:
+            await engine.dispose()
+
+    def test_trial_address_sits_next_to_the_public_one(self):
+        assert firmware.trial_manifest_url() == "https://shop.example/firmware/test/manifest.json"
+
+
 class TestPublicPaths:
     def test_manifest_is_a_service_path_not_a_page(self):
         """Иначе 404 отдал бы прошивке HTML-страницу витрины."""

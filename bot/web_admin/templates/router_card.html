@@ -251,14 +251,16 @@
         <div class="text-[12px] tw-text-muted2">Клиент пишет, что не работает: начните с «Диагностики». Она покажет интернет, подписку, VPN, YouTube и Wi-Fi глазами роутера.</div>
         {# Three groups: look (changes nothing), fix (safe, the client may
            notice a short pause), careful (asks first). #}
-        {% set look = ['diag', 'label', 'devices', 'titan_log', 'log_tail', 'frp_status', 'ota_log'] %}
+        {% set look = ['diag', 'label', 'devices', 'titan_log', 'log_tail', 'lastboot_log', 'frp_status', 'ota_log'] %}
         {% set fix = ['sub_update', 'bypass_search', 'inet_restart', 'frp_restart', 'panel_pass'] %}
         {% set ask = {
           'inet_restart': 'Перезапустить интернет на роутере? У клиента интернет пропадёт секунд на 10.',
           'panel_pass': 'Вернуть пароль панели как на наклейке? Пароль, который задал клиент, перестанет работать.',
           'frp_restart': 'Перезапустить туннель? Связь с роутером пропадёт на несколько секунд.',
           'reboot': 'Перезагрузить роутер? У клиента пропадёт интернет примерно на минуту.',
-          'ota_now': 'Обновить прошивку сейчас? Роутер перезагрузится, у клиента не будет интернета пару минут.'
+          'ota_now': 'Обновить прошивку сейчас? Роутер перезагрузится, у клиента не будет интернета пару минут.',
+          'ota_trial_on': 'Включить тестовый канал? Роутер будет получать черновики прошивки раньше клиентов. Только для нашего тестового роутера.',
+          'ota_trial_off': 'Вернуть роутер в обычный канал обновлений?'
         } %}
         {% for group, title in [('look', 'Проверить'), ('fix', 'Исправить'), ('rest', 'Осторожно')] %}
         <div class="rc-qgroup">

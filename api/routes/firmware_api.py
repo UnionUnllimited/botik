@@ -43,6 +43,15 @@ async def manifest(session: AsyncSession = Depends(get_session)) -> Response:
     )
 
 
+@router.get("/test/manifest.json")
+async def trial_manifest(session: AsyncSession = Depends(get_session)) -> Response:
+    """The test ring's manifest: the draft before anyone else gets it."""
+    return JSONResponse(
+        content=await firmware.trial_manifest(session),
+        headers={"Cache-Control": f"public, max-age={CACHE_SEC}"},
+    )
+
+
 @router.post("/upload")
 async def upload(
     request: Request,
