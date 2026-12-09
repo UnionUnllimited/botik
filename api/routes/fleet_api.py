@@ -684,6 +684,22 @@ async def activate_router(
     return {"ok": True, "until": until.isoformat()}
 
 
+@router.post("/routers/{device_id}/secure", dependencies=[Depends(require_token)])
+async def secure_router_ssh(
+    device_id: int, session: AsyncSession = Depends(get_transaction)
+) -> dict:
+    """Moves the router to key-only SSH (see router_shell.move_to_key)."""
+    device = await _device_or_404(session, device_id)
+    try:
+        message = await router_shell.move_to_key(device)
+    except router_shell.ShellError as exc:
+        return {"ok": False, "error": str(exc)}
+    routers_service.add_event(
+        session, device_id=device.id, mac=device.mac, level="success", message=message
+    )
+    return {"ok": True, "message": message}
+
+
 @router.post("/routers/{device_id}/resend", dependencies=[Depends(require_token)])
 async def resend_router_link(
     device_id: int, session: AsyncSession = Depends(get_transaction)
