@@ -34,3 +34,29 @@ def test_trial_commands_are_kept_off_fleet_runs():
 def test_diag_script_is_valid_sh():
     script = Path("core/services/router_diag.sh")
     subprocess.run(["sh", "-n", str(script)], check=True)  # noqa: S603, S607
+
+
+def test_card_knows_the_ring_and_the_key_from_the_router():
+    import datetime as dt
+
+    from api.routes import fleet_api
+
+    class _Device(SimpleNamespace):
+        """Fields the card does not care about here read as empty."""
+
+        def __getattr__(self, _name):
+            return None
+
+    now = dt.datetime.now(dt.UTC)
+    device = _Device(
+        id=4, mac="D4:0D:AB:28:3B:80", status="active", frp_online=True,
+        router_state={"trial": True, "key_only": True}, is_online=lambda **_: True,
+    )
+    payload = fleet_api._device_payload(device, now=now)
+    assert payload["trial"] is True
+    assert payload["key_only"] is True
+
+    device.router_state = None  # older firmware reports nothing
+    payload = fleet_api._device_payload(device, now=now)
+    assert payload["trial"] is None
+    assert payload["key_only"] is None

@@ -279,16 +279,20 @@
               {% endif %}
               {% endif %}
             </td>
-            <td class="px-3 py-2.5 align-top">
+            {# A silent router's numbers are from its last answer, not now:
+               dimmed, with the date, so "14 min uptime" is not read as live. #}
+            {% set stale = not item.online %}
+            <td class="px-3 py-2.5 align-top{{ ' opacity-50' if stale else '' }}"{% if stale %} title="Последние данные, роутер сейчас не отвечает"{% endif %}>
               {{ ui.meter(item.cpu_pct, 'CPU') }}
               {{ ui.meter(item.ram_pct, 'ОЗУ') }}
             </td>
-            <td class="px-3 py-2.5 align-top tabular-nums">{{ item.clients }}</td>
-            <td class="px-3 py-2.5 whitespace-nowrap align-top">
+            <td class="px-3 py-2.5 align-top tabular-nums{{ ' opacity-50' if stale else '' }}">{{ item.clients }}</td>
+            <td class="px-3 py-2.5 whitespace-nowrap align-top{{ ' opacity-50' if stale else '' }}">
               <div class="tw-text-base2">{{ ui.uptime(item.uptime_sec) }}</div>
               <div class="text-[11px] tw-text-muted2 mt-1" title="Принято / отдано">
                 ↓ {{ ui.bytes(item.rx_bytes) }} · ↑ {{ ui.bytes(item.tx_bytes) }}
               </div>
+              {% if stale and item.get('last_seen') %}<div class="text-[11px] tw-text-muted2 mt-1">данные на {{ item.last_seen|msk_date }}</div>{% endif %}
             </td>
             <td class="px-3 py-2.5 font-mono tw-text-muted2 whitespace-nowrap align-top">{{ item.wan_ip or '—' }}</td>
           </tr>

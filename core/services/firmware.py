@@ -82,8 +82,9 @@ ROLLOUT_STEPS: tuple[int, ...] = (0, 5, 25, 50, 100)
 а «37 %» ничем не лучше «25 %» и лишь добавляет способ промахнуться."""
 
 ROLLOUT_WARNING = (
-    "Возврат в 0 останавливает раздачу новым роутерам, но уже обновившихся "
-    "не откатывает: роутер ставит только версии выше своей."
+    "0 — не раздаётся никому, даже по кнопке «Обновить сейчас». Уже "
+    "обновившихся это не откатывает: роутер ставит только версии выше своей. "
+    "Проверить черновик на своём роутере — тестовый канал в его карточке."
 )
 """Написано рядом с ползунком. Единственное, что тут можно сделать неправильно, —
 решить, что нулём обновление отменяется целиком."""
@@ -638,7 +639,15 @@ def manifest_of(release: FirmwareRelease | None, *, rollout: int | None = None) 
 
 
 async def manifest(session: AsyncSession) -> dict[str, Any]:
-    return manifest_of(await current_release(session))
+    body = manifest_of(await current_release(session))
+    # Rollout 0 means nobody, the "update now" button included. The panel
+    # button and the fleet card skip the wave on purpose, so with images in
+    # the manifest a stopped release still reached any client who pressed
+    # it hoping to fix a problem, the bad build first of all. The files stay
+    # on the server: a router halfway through a download finishes it.
+    if body.get("rollout") == 0:
+        body["images"] = {}
+    return body
 
 
 async def trial_release(session: AsyncSession) -> FirmwareRelease | None:

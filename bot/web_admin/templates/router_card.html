@@ -14,6 +14,7 @@
         {% if not fleet_error %}
           {{ ui.link_pill(router.online) }}
           {% if router.status_label %}<span class="um-pill is-muted">{{ router.status_label }}</span>{% endif %}
+          {% if router.get('trial') %}<span class="um-pill is-warning" title="Получает черновики прошивки раньше клиентов">тестовый канал</span>{% endif %}
         {% endif %}
       </div>
       <p class="text-[13px] tw-text-muted2 mt-1">
@@ -45,11 +46,15 @@
       {# Пароль root показывается по кнопке и не попадает в разметку страницы:
          в карточку заглядывают чаще, чем он нужен. Считает его основное
          приложение — соль только у него. #}
+      {# A router on the key only has a random root password: the derived
+         one would only mislead. #}
+      {% if not router.get('key_only') %}
       <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rcPassBtn"
               data-url="{{ url_for('admin.router_ssh_password', device_id=device_id) }}">
         <i data-lucide="key-round" class="w-3.5 h-3.5"></i><span>Пароль root</span>
       </button>
       <code id="rcPassValue" class="tw-kbd text-[12px] hidden select-all"></code>
+      {% endif %}
       <form method="post" action="{{ url_for('admin.router_poll', device_id=device_id) }}">
         <button type="submit" class="tw-btn tw-btn-secondary tw-btn-sm" title="Снять показания через туннель">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Опросить</span>
@@ -268,7 +273,9 @@
           <div class="flex flex-wrap gap-2">
             {% for item in quick_commands %}
               {% set in_look = item.name in look %}{% set in_fix = item.name in fix %}
-              {% if (group == 'look' and in_look) or (group == 'fix' and in_fix) or (group == 'rest' and not in_look and not in_fix) %}
+              {# One test ring button, the one that changes something. #}
+              {% set ring_skip = (item.name == 'ota_trial_on' and router.get('trial')) or (item.name == 'ota_trial_off' and not router.get('trial')) %}
+              {% if not ring_skip and ((group == 'look' and in_look) or (group == 'fix' and in_fix) or (group == 'rest' and not in_look and not in_fix)) %}
               <form method="post"
                     action="{{ url_for('admin.router_quick', device_id=device_id, name=item.name) }}"
                     {% if item.name in ask %}onsubmit="return confirm({{ ask[item.name]|tojson|forceescape }})"{% endif %}>
