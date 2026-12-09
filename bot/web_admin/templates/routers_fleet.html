@@ -259,7 +259,12 @@
               <div class="tw-text-muted2 text-[12px]">{{ item.client_name }}</div>
               {% endif %}
             </td>
-            <td class="px-3 py-2.5 align-top">{{ ui.link_pill(item.online, item.last_seen) }}</td>
+            <td class="px-3 py-2.5 align-top">{{ ui.link_pill(item.online, item.last_seen) }}
+              {# The router's own view: what is wrong at the client's. #}
+              {% for issue in item.get('issues') or [] %}
+              <div class="text-[11.5px] leading-snug mt-1" style="color:#ef4444">{{ issue }}</div>
+              {% endfor %}
+            </td>
             {# Одна подписка — один роутер: в строке только своя. Подписка
                клиента на другом его роутере здесь не поминается — найти такие
                можно кнопкой «оплачен, но не включился». #}

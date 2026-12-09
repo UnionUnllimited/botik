@@ -257,9 +257,42 @@ def apply_stats(device: Device, stats: RouterStats, *, now: dt.datetime | None =
     device.service_status = (
         DeviceServiceStatus.RUNNING if stats.service_active else DeviceServiceStatus.STOPPED
     )
+    titan = stats.raw.get("titan") if isinstance(stats.raw, dict) else None
+    if isinstance(titan, dict):
+        device.router_state = titan
     device.last_poll_at = moment
     device.last_heartbeat_at = moment
     return device
+
+
+def router_issues(device: Device, *, paid_by_us: bool) -> list[str]:
+    """What is wrong at the client's, in words, from the router's last report.
+
+    `paid_by_us` — our subscription or the panel term is live: a router
+    that still says "unpaid" then holds a wrong or stale link.
+    """
+    state = device.router_state or {}
+    if not isinstance(state, dict) or not state:
+        return []
+    status = state.get("status") if isinstance(state.get("status"), dict) else {}
+    issues: list[str] = []
+    if state.get("wan_down"):
+        issues.append("нет интернета у клиента")
+    if not state.get("has_sub", True):
+        issues.append("на роутере нет ссылки подписки")
+    elif status.get("unpaid"):
+        issues.append(
+            "роутер считает подписку неоплаченной: отправьте ссылку заново"
+            if paid_by_us
+            else "подписка не оплачена"
+        )
+    if state.get("all_dead"):
+        issues.append("серверы VPN не отвечают")
+    elif status.get("failopen"):
+        issues.append("VPN аварийно отключён")
+    if status.get("error"):
+        issues.append("ошибка обновления подписки")
+    return issues
 
 
 def record_metrics(session: AsyncSession, device: Device, stats: RouterStats) -> Heartbeat:

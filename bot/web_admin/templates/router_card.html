@@ -68,6 +68,20 @@
     </div>
   {% else %}
 
+    {% if router.get('issues') %}
+    {# What the router itself reported last time it was asked. #}
+    <div class="tw-card p-4 text-[13px]" style="border-color:#b91c1c">
+      <div class="flex items-start gap-2">
+        <i data-lucide="alert-triangle" class="w-4 h-4 mt-0.5" style="color:#ef4444"></i>
+        <div>
+          <div class="font-semibold tw-text-base2 mb-1">Роутер сообщает о проблемах</div>
+          {% for issue in router.get('issues') %}<div>{{ issue }}</div>{% endfor %}
+          <div class="tw-text-muted2 mt-1">Подробности: «Диагностика» в консоли. Свежие данные: «Опросить».</div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
     {# Показания одним рядом. Подписка — первой после связи: из-за неё
        клиент и пишет, и ответ «сколько осталось» должен быть виден сразу,
        а не в абзаце внизу карточки. #}
