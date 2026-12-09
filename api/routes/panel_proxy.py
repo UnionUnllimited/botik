@@ -29,6 +29,8 @@ log = structlog.get_logger("api.panel")
 # Заголовки, которые нельзя пробрасывать: их выставляет наш сервер.
 SKIP_REQUEST_HEADERS = {"host", "connection", "content-length", "accept-encoding"}
 SKIP_RESPONSE_HEADERS = {"content-length", "content-encoding", "transfer-encoding", "connection"}
+SUPPORT_HEADER = "X-Titan-Support"
+"""The panel lets support in by this header (only from the tunnel)."""
 
 EXPIRED = """<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <title>Панель роутера</title></head>
@@ -41,12 +43,12 @@ background:#0f1115;color:#e6e8ee;font:15px/1.6 -apple-system,'Segoe UI',Roboto,s
 </div></body></html>"""
 
 
-async def _target(request: Request) -> tuple[int, str] | Response:
-    """Порт туннеля и MAC открытой панели либо страница с объяснением."""
+async def _target(request: Request) -> panel_ticket.PanelTarget | Response:
+    """Открытая панель (порт туннеля, MAC, токен поддержки) либо объяснение."""
     opened = await panel_ticket.load(request.cookies.get(panel_ticket.COOKIE))
     if opened is None:
         return HTMLResponse(EXPIRED, status_code=409)
-    return opened.port, opened.mac
+    return opened
 
 
 @router.get("/panel/open")
@@ -57,7 +59,9 @@ async def open_panel(ticket: str = "") -> Response:
         return HTMLResponse(EXPIRED, status_code=409)
 
     cookie_value, target = redeemed
-    response = RedirectResponse("/cgi-bin/luci/", status_code=303)
+    # Our own panel, not LuCI: the root password is random now, and the
+    # panel is what the client sees and what support needs.
+    response = RedirectResponse("/cgi-bin/panel", status_code=303)
     response.set_cookie(
         panel_ticket.COOKIE,
         cookie_value,
@@ -76,12 +80,16 @@ async def _proxy(request: Request, path: str) -> Response:
     resolved = await _target(request)
     if isinstance(resolved, Response):
         return resolved
-    router_port, router_mac = resolved
+    router_port, router_mac = resolved.port, resolved.mac
 
     target = f"http://{settings.frp.visitor_host}:{router_port}{path}"
     headers = {
-        key: value for key, value in request.headers.items() if key.lower() not in SKIP_REQUEST_HEADERS
+        key: value
+        for key, value in request.headers.items()
+        if key.lower() not in SKIP_REQUEST_HEADERS and key.lower() != SUPPORT_HEADER.lower()
     }
+    if resolved.support:
+        headers[SUPPORT_HEADER] = resolved.support
     body = await request.body()
 
     try:
@@ -118,6 +126,18 @@ PROXY_METHODS = ["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"]
 @router.api_route("/cgi-bin/{path:path}", methods=PROXY_METHODS)
 async def cgi_bin(request: Request, path: str) -> Response:
     return await _proxy(request, f"/cgi-bin/{path}")
+
+
+@router.api_route("/instruction/{path:path}", methods=PROXY_METHODS)
+async def instruction(request: Request, path: str) -> Response:
+    return await _proxy(request, f"/instruction/{path}")
+
+
+@router.get("/label/qrcode.js")
+async def label_qrcode(request: Request) -> Response:
+    # The payment sheet draws its QR code with it; the label page itself
+    # stays out of the proxy.
+    return await _proxy(request, "/label/qrcode.js")
 
 
 @router.api_route("/luci-static/{path:path}", methods=PROXY_METHODS)

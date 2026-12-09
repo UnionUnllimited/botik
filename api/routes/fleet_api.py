@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import re
+import secrets
+import time
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -1668,8 +1670,22 @@ async def panel_ticket_for(
     if not device.frp_visitor_port:
         return {"ok": False, "error": "Туннель к роутеру не выделен."}
 
+    # A one-off token on the router lets support into its own panel without
+    # the client's password. Written over SSH, so only the fleet key can.
+    # Old firmware ignores it and shows its login page.
+    support = secrets.token_urlsafe(24)
+    expires = int(time.time()) + panel_ticket.SESSION_TTL_SEC
+    try:
+        await router_shell.run(
+            device,
+            "mkdir -p /tmp/titan && umask 077"
+            f" && printf '%s %s\\n' '{support}' '{expires}' > /tmp/titan/support_token && echo ok",
+        )
+    except router_shell.ShellError as exc:
+        log.info("fleet.support_token_failed", device_id=device.id, error=describe(exc))
+        support = ""
     ticket = await panel_ticket.issue(
-        device_id=device.id, port=device.frp_visitor_port, mac=device.mac
+        device_id=device.id, port=device.frp_visitor_port, mac=device.mac, support=support
     )
     routers_service.add_event(
         session, device_id=device.id, mac=device.mac, level="info", message="Открыта веб-панель"

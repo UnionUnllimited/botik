@@ -40,6 +40,9 @@ class PanelTarget:
     device_id: int
     port: int
     mac: str
+    support: str = ""
+    """One-off token the router's own panel accepts from the tunnel instead
+    of the client's password (see `write_support_token`)."""
 
 
 def _serializer() -> URLSafeSerializer:
@@ -54,10 +57,10 @@ def _session_key(session_id: str) -> str:
     return settings.redis.key("panel_session", session_id)
 
 
-async def issue(*, device_id: int, port: int, mac: str) -> str:
+async def issue(*, device_id: int, port: int, mac: str, support: str = "") -> str:
     """Выдаёт билет. Возвращает значение для параметра `ticket` в ссылке."""
     ticket_id = secrets.token_urlsafe(32)
-    target = PanelTarget(device_id=device_id, port=port, mac=mac)
+    target = PanelTarget(device_id=device_id, port=port, mac=mac, support=support)
     await get_redis().set(_ticket_key(ticket_id), json.dumps(asdict(target)), ex=TICKET_TTL_SEC)
     log.info("panel.ticket_issued", device_id=device_id, mac=mac)
     return _serializer().dumps(ticket_id)
