@@ -464,10 +464,14 @@ class TestManifest:
                 await firmware.set_rollout(session, release, 0)
                 await session.commit()
                 after = await firmware.manifest(session)
+                trial = await firmware.trial_manifest(session)
             assert after["rollout"] == 0
-            # Образы на месте: обновившиеся роутеры не откатываются, а тем,
-            # кто уже качает, ссылка обрываться не должна.
-            assert after["images"]
+            # Stopped means nobody: the "update now" button skips the wave,
+            # so the images leave the public manifest. The version stays, and
+            # the test ring still gets the build.
+            assert after["version"] == 140
+            assert after["images"] == {}
+            assert trial["images"]
         finally:
             await engine.dispose()
 

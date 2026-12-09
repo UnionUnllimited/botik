@@ -528,10 +528,15 @@ def _paid_by_us(device, subscription, *, now) -> bool:
 
 def _device_payload(device, *, now, subscription=None):
     seen = (device.last_heartbeat_at, device.last_poll_at, device.frp_last_seen_at)
+    state = device.router_state if isinstance(device.router_state, dict) else {}
     return {
         "issues": routers_service.router_issues(
             device, paid_by_us=_paid_by_us(device, subscription, now=now)
         ),
+        # What the router says about itself (build 254+); None from older
+        # firmware, which does not report it.
+        "trial": state.get("trial"),
+        "key_only": state.get("key_only"),
         "id": device.id,
         "mac": device.mac,
         "model": device.model or device.board or "",
