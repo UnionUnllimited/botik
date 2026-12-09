@@ -602,7 +602,10 @@ def manifest_url() -> str:
 
 
 def trial_manifest_url() -> str:
-    return _absolute(TRIAL_MANIFEST_PATH)
+    """On the host the routers already talk to (the public manifest's
+    fallback address in the firmware), not the storefront: that one sits
+    behind a proxy abroad, and its certificate has lapsed before."""
+    return _admin_absolute(TRIAL_MANIFEST_PATH)
 
 
 EMPTY_MANIFEST: dict[str, Any] = {"version": 0, "rollout": 0, "images": {}}

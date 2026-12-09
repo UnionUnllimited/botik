@@ -678,8 +678,9 @@ class TestTrialRing:
         finally:
             await engine.dispose()
 
-    def test_trial_address_sits_next_to_the_public_one(self):
-        assert firmware.trial_manifest_url() == "https://shop.example/firmware/test/manifest.json"
+    def test_trial_address_is_on_the_routers_host(self, monkeypatch):
+        monkeypatch.setattr(firmware.settings.api, "admin_base_url", "https://fleet.example")
+        assert firmware.trial_manifest_url() == "https://fleet.example/firmware/test/manifest.json"
 
 
 class TestPublicPaths:
