@@ -4,6 +4,7 @@ D=/tmp/titan
 st="$(titan status 2>/dev/null)"
 j() { printf '%s' "$st" | jsonfilter -e "$1" 2>/dev/null; }
 day() { [ "${1:-0}" -gt 0 ] 2>/dev/null && date -d "@$1" '+%d.%m.%Y %H:%M' 2>/dev/null; }
+yn() { [ "$1" = true ] && echo да || echo нет; }
 svc() { case "$1" in direct) echo "напрямую, обход работает";; vpn) echo "через VPN";; searching) echo "ищет обход";; *) echo "${1:-неизвестно}";; esac; }
 dev="$(uci -q get network.wan.device)"
 ip="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
@@ -22,7 +23,8 @@ echo "  обновлена: $(day "$(j @.updated)")"
 echo
 echo "VPN"
 alive=$(titan nodes 2>/dev/null | grep -o '"alive":true' | wc -l)
-echo "  включён: $(j @.enabled), xray работает: $(j @.running), сервер: $(j @.server)"
+srv="$(j @.server)"; [ "$srv" = auto ] && srv="авто, самый быстрый"
+echo "  включён: $(yn "$(j @.enabled)"), работает: $(yn "$(j @.running)"), сервер: $srv"
 echo "  серверов отвечает: $alive из $(j @.nodes)"
 [ -f $D/all_dead ] && echo "  НИ ОДИН СЕРВЕР НЕ ОТВЕЧАЕТ"
 [ "$(j @.failopen)" = true ] && echo "  VPN АВАРИЙНО ОТКЛЮЧЁН: заблокированное не откроется"

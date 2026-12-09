@@ -50,14 +50,6 @@
         <i data-lucide="key-round" class="w-3.5 h-3.5"></i><span>Пароль root</span>
       </button>
       <code id="rcPassValue" class="tw-kbd text-[12px] hidden select-all"></code>
-      {# The link the router holds went wrong (reflash, reset, someone
-         else's account): the same delivery as activation, the term stays. #}
-      <form method="post" action="{{ url_for('admin.router_resend', device_id=device_id) }}"
-            onsubmit="return confirm('Отправить роутеру ссылку его учётки заново? Срок не изменится.')">
-        <button type="submit" class="tw-btn tw-btn-secondary tw-btn-sm" title="Если подписка на роутере не та или пропала">
-          <i data-lucide="link-2" class="w-3.5 h-3.5"></i><span>Ссылка заново</span>
-        </button>
-      </form>
       <form method="post" action="{{ url_for('admin.router_poll', device_id=device_id) }}">
         <button type="submit" class="tw-btn tw-btn-secondary tw-btn-sm" title="Снять показания через туннель">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Опросить</span>
@@ -242,15 +234,47 @@
            и набирать их руками — лишний повод опечататься в том, что уходит
            на устройство клиента. #}
         {% if quick_commands %}
-        <div class="text-[12px] tw-text-muted2">Клиент пишет, что не работает, — начните с «Диагностики»: она покажет интернет, подписку, VPN, YouTube и Wi-Fi глазами роутера.</div>
-        <div class="flex flex-wrap gap-2">
-          {% for item in quick_commands %}
-          <form method="post"
-                action="{{ url_for('admin.router_quick', device_id=device_id, name=item.name) }}">
-            <button type="submit" class="tw-btn tw-btn-sm">{{ item.title }}</button>
-          </form>
-          {% endfor %}
+        <div class="text-[12px] tw-text-muted2">Клиент пишет, что не работает: начните с «Диагностики». Она покажет интернет, подписку, VPN, YouTube и Wi-Fi глазами роутера.</div>
+        {# Three groups: look (changes nothing), fix (safe, the client may
+           notice a short pause), careful (asks first). #}
+        {% set look = ['diag', 'label', 'devices', 'titan_log', 'log_tail', 'frp_status', 'ota_log'] %}
+        {% set fix = ['sub_update', 'bypass_search', 'inet_restart', 'frp_restart', 'panel_pass'] %}
+        {% set ask = {
+          'inet_restart': 'Перезапустить интернет на роутере? У клиента интернет пропадёт секунд на 10.',
+          'panel_pass': 'Вернуть пароль панели как на наклейке? Пароль, который задал клиент, перестанет работать.',
+          'frp_restart': 'Перезапустить туннель? Связь с роутером пропадёт на несколько секунд.',
+          'reboot': 'Перезагрузить роутер? У клиента пропадёт интернет примерно на минуту.',
+          'ota_now': 'Обновить прошивку сейчас? Роутер перезагрузится, у клиента не будет интернета пару минут.'
+        } %}
+        {% for group, title in [('look', 'Проверить'), ('fix', 'Исправить'), ('rest', 'Осторожно')] %}
+        <div class="rc-qgroup">
+          <div class="rc-qtitle">{{ title }}</div>
+          <div class="flex flex-wrap gap-2">
+            {% for item in quick_commands %}
+              {% set in_look = item.name in look %}{% set in_fix = item.name in fix %}
+              {% if (group == 'look' and in_look) or (group == 'fix' and in_fix) or (group == 'rest' and not in_look and not in_fix) %}
+              <form method="post"
+                    action="{{ url_for('admin.router_quick', device_id=device_id, name=item.name) }}"
+                    {% if item.name in ask %}onsubmit="return confirm({{ ask[item.name]|tojson|forceescape }})"{% endif %}>
+                <button type="submit" class="tw-btn tw-btn-sm {{ 'tw-btn-primary' if item.name == 'diag' else 'tw-btn-secondary' }}{{ ' nav-accent-danger' if group == 'rest' else '' }}">{{ item.title }}</button>
+              </form>
+              {% endif %}
+            {% endfor %}
+            {% if group == 'fix' %}
+            <form method="post" action="{{ url_for('admin.router_resend', device_id=device_id) }}"
+                  onsubmit="return confirm('Отправить роутеру ссылку его учётки заново? Срок не изменится.')">
+              <button type="submit" class="tw-btn tw-btn-sm tw-btn-secondary">Ссылка подписки заново</button>
+            </form>
+            {% endif %}
+            {% if group == 'rest' %}
+            <form method="post" action="{{ url_for('admin.router_secure', device_id=device_id) }}"
+                  onsubmit="return confirm('Перевести роутер на вход только по ключу? Пароль root станет случайным, вход по паролю закроется.')">
+              <button type="submit" class="tw-btn tw-btn-sm tw-btn-secondary nav-accent-danger">Вход только по ключу</button>
+            </form>
+            {% endif %}
+          </div>
         </div>
+        {% endfor %}
         {% endif %}
 
         <form method="post" action="{{ url_for('admin.router_console', device_id=device_id) }}" class="flex gap-2">
@@ -262,20 +286,14 @@
           </button>
         </form>
         {% if console_output %}
+        {% if console_title %}<div class="rc-qtitle" style="margin-top:4px">{{ console_title }}</div>{% endif %}
         <pre class="rt-console font-mono">{{ console_output }}</pre>
         {% endif %}
         <div class="text-[11px] tw-text-subtle2">
           Перепрошивка и форматирование запрещены: получить кирпич у клиента на другом
           конце страны легко, а вернуть его — нет.
         </div>
-        {# Old firmware logs in with a password anyone could compute; this
-           puts the fleet key on the router and closes passwords. #}
-        <form method="post" action="{{ url_for('admin.router_secure', device_id=device_id) }}"
-              onsubmit="return confirm('Перевести роутер на вход только по ключу? Пароль root станет случайным, вход по паролю закроется.')">
-          <button type="submit" class="tw-btn tw-btn-sm">
-            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i><span>Вход только по ключу</span>
-          </button>
-        </form>
+
       </div>
     </div>
 
@@ -369,6 +387,11 @@
   {% endif %}
 </div>
 
+<style>
+.rc-qgroup { display: flex; flex-direction: column; gap: 6px; }
+.rc-qtitle { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgb(var(--admin-muted, 148 163 184)); }
+.rt-console { white-space: pre-wrap; word-break: break-word; }
+</style>
 <script>
 // Пароль запрашивается по нажатию, а не рисуется в разметке: карточку
 // открывают ради показаний, а пароль нужен изредка. Повторное нажатие

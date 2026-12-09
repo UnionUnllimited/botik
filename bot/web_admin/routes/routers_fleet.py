@@ -215,7 +215,9 @@ def attach_routers_fleet_routes(admin_bp_instance, query_db_func, execute_db_fun
         await flash(error or "Настройки сохранены.", "danger" if error else "success")
         return redirect(url_for("admin.routers_fleet"))
 
-    async def _render_card(device_id: int, *, console_output: str = "", console_command: str = ""):
+    async def _render_card(
+        device_id: int, *, console_output: str = "", console_command: str = "", console_title: str = ""
+    ):
         data, error = await _get(f"/api/v1/fleet/routers/{device_id}")
         # Клиенты для выбора при привязке. Пустой список — не беда: форма
         # переключится на ввод вручную и скажет об этом.
@@ -238,6 +240,9 @@ def attach_routers_fleet_routes(admin_bp_instance, query_db_func, execute_db_fun
             fleet_error=error,
             console_output=console_output,
             console_command=console_command,
+            # A button's answer is titled, not typed into the command line:
+            # "Выполнить" would then run the title as a shell command.
+            console_title=console_title,
         )
 
     @admin_bp_instance.route("/routers/<int:device_id>")
@@ -254,7 +259,7 @@ def attach_routers_fleet_routes(admin_bp_instance, query_db_func, execute_db_fun
         return await _render_card(
             device_id,
             console_output=data.get("output") or "(пусто)",
-            console_command=data.get("command") or name,
+            console_title=data.get("command") or name,
         )
 
     @admin_bp_instance.route("/routers/<int:device_id>/reset", methods=["POST"])
