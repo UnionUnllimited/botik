@@ -463,6 +463,12 @@ class FrpSettings(EnvSettings):
     """Запасной статический пароль, если вывод из MAC не используется."""
     ssh_password_salt: SecretStr = SecretStr("")
     """Соль для вывода пароля из MAC — так их назначает прошивка при первом запуске."""
+    ssh_key: SecretStr = SecretStr("")
+    """Private key (OpenSSH file, base64 on one line) the fleet logs in with.
+
+    Firmware from r238 trusts only this key and turns password logins off:
+    the password salt was public, so anyone who reached the tunnel could log
+    in. Passwords remain the fallback for routers not moved to the key yet."""
     ssh_timeout_sec: float = 15.0
     ssh_visitor_offset: int = 10000
     """Порт SSH-туннеля = порт панели + это смещение."""

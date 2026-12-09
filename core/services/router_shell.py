@@ -8,6 +8,7 @@ STCP на уровне frp. Проверять при этом отпечато�
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ import asyncssh
 import structlog
 
 from core.config import settings
+from core.errors import describe
 from core.models import Device
 from core.security import decrypt_secret, encrypt_secret
 
@@ -178,6 +180,30 @@ def passwords_for(device: Device) -> list[str]:
     return list(dict.fromkeys(password for password in candidates if password))
 
 
+_KEY_CACHE: dict[str, asyncssh.SSHKey] = {}
+
+
+def fleet_key() -> asyncssh.SSHKey | None:
+    """The fleet's private key from FRP_SSH_KEY, or None when it is not set."""
+    raw = settings.frp.ssh_key.get_secret_value().strip()
+    if not raw:
+        return None
+    if raw not in _KEY_CACHE:
+        try:
+            text = base64.b64decode(raw).decode() if "BEGIN" not in raw else raw
+            _KEY_CACHE[raw] = asyncssh.import_private_key(text)
+        except (ValueError, asyncssh.KeyImportError) as exc:
+            log.error("router_shell.key_unreadable", error=describe(exc))
+            return None
+    return _KEY_CACHE[raw]
+
+
+def fleet_public_key() -> str:
+    """The OpenSSH public line of the fleet key ("" without one)."""
+    key = fleet_key()
+    return key.export_public_key().decode().strip() if key is not None else ""
+
+
 def password_for(device: Device) -> str:
     """Первый подходящий пароль. Для показа оператору — там нужен один."""
     candidates = passwords_for(device)
@@ -204,14 +230,35 @@ async def connect(
     ничего не изменит, а лишние попытки удвоят ожидание там, где отвечать
     всё равно некому.
     """
+    key = fleet_key()
     candidates = passwords_for(device)
-    if not candidates:
+    if key is None and not candidates:
         raise ShellError("Пароль SSH неизвестен: задайте FRP_SSH_PASSWORD_SALT или пароль роутера вручную")
 
     port = ssh_port_for(device)
     limit = timeout or settings.frp.ssh_timeout_sec
 
     denied: Exception | None = None
+    if key is not None:
+        # The key first: routers on it refuse passwords altogether.
+        try:
+            return await asyncssh.connect(
+                settings.frp.visitor_host,
+                port=port,
+                username=settings.frp.ssh_user,
+                client_keys=[key],
+                password=None,
+                agent_path=None,
+                preferred_auth=("publickey",),
+                known_hosts=None,
+                connect_timeout=limit,
+                login_timeout=limit,
+            )
+        except asyncssh.PermissionDenied as exc:
+            denied = exc
+            log.info("router_shell.key_rejected", device_id=device.id, mac=device.mac)
+        except (TimeoutError, asyncssh.Error, OSError) as exc:
+            raise ShellError(f"Не удалось подключиться к роутеру: {exc}") from exc
     for attempt, password in enumerate(candidates, start=1):
         try:
             return await asyncssh.connect(
@@ -290,3 +337,68 @@ async def run_quick(device: Device, name: str) -> CommandResult:
     if entry is None:
         raise ShellError(f"Неизвестная команда: {name}")
     return await run(device, entry[1])
+
+
+LOCK_SCRIPT = r"""
+p=$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')
+[ ${#p} -ge 24 ] || { echo "no randomness"; exit 1; }
+printf '%s\n%s\n' "$p" "$p" | passwd root >/dev/null 2>&1 || { echo "passwd failed"; exit 1; }
+for s in $(uci -q show dropbear | sed -n 's/^\(dropbear\.[^.=]*\)=dropbear$/\1/p'); do
+  uci set "$s.PasswordAuth=off"; uci set "$s.RootPasswordAuth=off"
+done
+uci commit dropbear
+rm -f /tmp/root_pass.txt
+( sleep 2; /etc/init.d/dropbear restart ) </dev/null >/dev/null 2>&1 &
+echo locked
+"""
+"""Turns password logins off and makes the root password unknown to anyone.
+
+Runs only after the fleet key has been checked to open the router: once it
+has run, the key is the only way in (and the LuCI login is closed too)."""
+
+
+async def move_to_key(device: Device) -> str:
+    """Puts the fleet key on the router, checks it, then closes passwords.
+
+    The password salt was public and the tunnel secret sits in the firmware
+    repository, so anyone could reach a router and log in as root. After
+    this only the holder of FRP_SSH_KEY can. Safe to repeat.
+    """
+    public = fleet_public_key()
+    if not public:
+        raise ShellError("Ключ парка не задан: добавьте FRP_SSH_KEY в .env")
+    added = await run(
+        device,
+        "mkdir -p /etc/dropbear && touch /etc/dropbear/authorized_keys"
+        " && chmod 600 /etc/dropbear/authorized_keys"
+        f" && (grep -qF '{public}' /etc/dropbear/authorized_keys"
+        f" || echo '{public}' >> /etc/dropbear/authorized_keys) && echo added",
+    )
+    if "added" not in added.stdout:
+        raise ShellError(f"Ключ не записан: {added.output[:200]}")
+
+    # The key alone must open the router before passwords go away.
+    limit = settings.frp.ssh_timeout_sec
+    try:
+        connection = await asyncssh.connect(
+            settings.frp.visitor_host,
+            port=ssh_port_for(device),
+            username=settings.frp.ssh_user,
+            client_keys=[fleet_key()],
+            password=None,
+            agent_path=None,
+            preferred_auth=("publickey",),
+            known_hosts=None,
+            connect_timeout=limit,
+            login_timeout=limit,
+        )
+    except (TimeoutError, asyncssh.Error, OSError) as exc:
+        raise ShellError(f"Вход по ключу не прошёл, пароли оставлены: {exc}") from exc
+    try:
+        result = await connection.run(LOCK_SCRIPT, check=False, timeout=limit)
+    finally:
+        connection.close()
+    if "locked" not in (result.stdout or ""):
+        raise ShellError(f"Пароли не закрыты: {(result.stdout or '')[:120]} {(result.stderr or '')[:120]}")
+    log.info("router_shell.moved_to_key", device_id=device.id, mac=device.mac)
+    return "Вход только по ключу парка: пароли закрыты, пароль root сменён на случайный."
