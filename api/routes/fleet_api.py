@@ -425,6 +425,10 @@ async def list_routers(
                 "model": device.model or device.board or "",
                 "status": str(device.status),
                 "online": online,
+                # The router's own view: what is wrong at the client's.
+                "issues": routers_service.router_issues(
+                    device, paid_by_us=_paid_by_us(device, subscription, now=now)
+                ),
                 "last_seen": _iso(max((value for value in seen if value), default=None)),
                 "activated_at": _iso(device.activated_at),
                 "wan_ip": device.last_wan_ip or "",
@@ -514,9 +518,19 @@ async def list_routers(
     }
 
 
-def _device_payload(device, *, now):
+def _paid_by_us(device, subscription, *, now) -> bool:
+    """Our subscription or the panel term of this router is live."""
+    if subscription is not None and subscription.status in subscription_service.LIVE_STATUSES:
+        return True
+    return device.panel_expires_at is not None and device.panel_expires_at > now
+
+
+def _device_payload(device, *, now, subscription=None):
     seen = (device.last_heartbeat_at, device.last_poll_at, device.frp_last_seen_at)
     return {
+        "issues": routers_service.router_issues(
+            device, paid_by_us=_paid_by_us(device, subscription, now=now)
+        ),
         "id": device.id,
         "mac": device.mac,
         "model": device.model or device.board or "",
@@ -579,7 +593,7 @@ async def router_card(device_id: int, session: AsyncSession = Depends(get_sessio
             log.warning("fleet.panel_timeout", device_id=device_id)
 
     return {
-        "router": _device_payload(device, now=now),
+        "router": _device_payload(device, now=now, subscription=subscription),
         "client": {
             "id": device.user_id,
             "telegram": device.user.telegram_name if device.user else "",

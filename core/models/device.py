@@ -118,6 +118,9 @@ class Device(IntPkMixin, TimestampMixin, Base):
 
     # --- срок в панели ---
     panel_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    router_state: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    """The last "titan" block of /cgi-bin/stats: the router's own view
+    (subscription, VPN servers, provider). Empty on older firmware."""
     """Срок учётки роутера в панели по последней сверке. Показывается, когда
     своей подписки нет: роутер включён вручную до 27 августа 2026 или стоит
     у человека без привязки к клиенту. Пусто — учётки в панели нет."""
